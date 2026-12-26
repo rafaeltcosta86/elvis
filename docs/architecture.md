@@ -271,7 +271,12 @@ Antes de iniciar qualquer implementação (feature, bugfix, refactor, docs):
    ```
    Tipos: `feat/`, `fix/`, `refactor/`, `docs/`, `chore/`
 3. Commits atômicos e descritivos ao longo do trabalho
-4. Ao concluir, criar Pull Request com título e descrição claros
+4. Ao concluir, criar Pull Request com título e descrição claros e `Closes #N` no corpo
+5. Testes, typecheck e Sentinel precisam estar verdes; o merge só acontece com o ok explícito do usuário
+
+### Quando escrever especificação
+
+Especificação (no corpo da issue, aprovada pelo usuário antes do código) só para mudanças grandes ou arriscadas: schema, segurança, nova capacidade ou integração externa. Mudanças pequenas vão direto para branch + PR. Não há labels de etapa (`stage:*`, `spec:aprovado`), bot de aprovação nem automação de board.
 
 ### Por que isso importa
 
@@ -285,7 +290,7 @@ Só commitar direto em `main` se o usuário **explicitamente** pedir.
 
 ### O que NÃO fazer
 
-- **Nunca modificar arquivos em `.github/workflows/`** — esses arquivos definem o pipeline PDLC (automação de board, QA Agent, Sentinel) e são de responsabilidade exclusiva do agente upstream (Claude Code). Alterações acidentais nos workflows quebram a automação de board, QA e deploys. Se uma feature precisar de mudança no workflow, sinalizar explicitamente ao usuário.
+- **Nunca modificar arquivos em `.github/` sem pedido explícito do usuário** — os workflows (Sentinel, typecheck, proteção de `.github/`) e o CODEOWNERS são o portão de qualidade do projeto. Se uma feature precisar de mudança neles, sinalizar explicitamente ao usuário.
 
 ---
 
