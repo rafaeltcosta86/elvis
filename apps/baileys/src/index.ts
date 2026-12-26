@@ -73,6 +73,8 @@ async function forwardContactMessage(
   msg: proto.IWebMessageInfo,
   cls: Extract<Classification, { kind: 'contact' }>,
 ): Promise<void> {
+  // Por ora só texto: áudio/mídia de contato não é encaminhado nem processado (fora do
+  // escopo do M13; ver #106). Nunca vira comando.
   const text = msg.message?.conversation ?? msg.message?.extendedTextMessage?.text ?? '';
   if (!text.trim()) {
     console.log(`[FILTER] mensagem sem texto de não-dono ignorada jid=${cls.jid}`);

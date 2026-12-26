@@ -92,7 +92,8 @@ export function classifyIncoming(
     });
 
   // ── Self-chat (mensagem escrita pelo próprio chip no chat configurado) ──
-  if (fromMe && remoteJid === cfg.selfChatJid) {
+  // Baileys 7 pode entregar esse chat com remoteJid @lid e o JID de telefone em remoteJidAlt.
+  if (fromMe && (remoteJid === cfg.selfChatJid || isOwnerIdentity(remoteJid, key.remoteJidAlt, resolvedPn))) {
     return { kind: 'owner', channel: 'self', replyTo: owner };
   }
 

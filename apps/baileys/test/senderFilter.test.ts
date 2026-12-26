@@ -88,6 +88,22 @@ describe('classifyIncoming — self-chat e grupo', () => {
     expect(r).toEqual({ kind: 'owner', channel: 'self', replyTo: OWNER });
   });
 
+  it('self-chat endereçado por @lid com remoteJidAlt do dono é comando', () => {
+    const r = classifyIncoming(
+      { remoteJid: '11111@lid', remoteJidAlt: `${OWNER}@s.whatsapp.net`, fromMe: true },
+      cfg,
+    );
+    expect(r).toEqual({ kind: 'owner', channel: 'self', replyTo: OWNER });
+  });
+
+  it('mensagem do próprio chip para um contato via @lid continua ignorada', () => {
+    const r = classifyIncoming(
+      { remoteJid: '22222@lid', remoteJidAlt: '5511988887777@s.whatsapp.net', fromMe: true },
+      cfg,
+    );
+    expect(r.kind).toBe('ignore');
+  });
+
   it('grupo de comandos com autor dono é comando e responde no grupo', () => {
     const r = classifyIncoming(
       { remoteJid: cfg.commandGroupJid, participant: `${OWNER}@s.whatsapp.net`, fromMe: false },
