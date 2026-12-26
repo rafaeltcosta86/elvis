@@ -14,6 +14,7 @@ let state: string;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  (redis.get as any).mockResolvedValue(null);
   root = await fs.mkdtemp(path.join(os.tmpdir(), 'cofre-status-'));
   state = await fs.mkdtemp(path.join(os.tmpdir(), 'estado-status-'));
   await fs.mkdir(path.join(root, 'Mckinsey', '1. Geral'), { recursive: true });
@@ -31,6 +32,7 @@ afterEach(async () => {
   delete process.env.VAULT_PATH;
   delete process.env.VAULT_SYNC_STATE_DIR;
   delete process.env.VAULT_EXCLUDED_FOLDERS;
+  delete process.env.VAULT_MIRROR_REPO;
 });
 
 describe('/status do cofre', () => {
@@ -58,6 +60,28 @@ describe('/status do cofre', () => {
     );
     expect(await formatVaultStatus()).toContain('⚠️ Push do espelho abortado');
     expect((await getVaultStatus()).mirror?.ok).toBe(false);
+  });
+
+  it('espelho que ainda não rodou não conta como "tudo em dia"', async () => {
+    await fs.writeFile(path.join(state, 'ultima-sincronizacao'), new Date().toISOString());
+    process.env.VAULT_EXCLUDED_FOLDERS = 'Mckinsey/Clientes,Mckinsey/Pasta Nova';
+    process.env.VAULT_MIRROR_REPO = 'git@github.com:exemplo/espelho.git';
+    let text = await formatVaultStatus();
+    expect(text).toContain('ainda não rodou; roda a cada 15 min');
+    expect(text).toContain('jobs/vaultMirror/trigger');
+    expect(text).not.toContain('está tudo em dia');
+
+    delete process.env.VAULT_MIRROR_REPO;
+    text = await formatVaultStatus();
+    expect(text).toContain('Espelho para o Claude Duet não configurado');
+    expect(text).not.toContain('está tudo em dia');
+  });
+
+  it('com cofre sincronizado e espelho em dia: nenhum próximo passo', async () => {
+    await fs.writeFile(path.join(state, 'ultima-sincronizacao'), new Date().toISOString());
+    process.env.VAULT_EXCLUDED_FOLDERS = 'Mckinsey/Clientes,Mckinsey/Pasta Nova';
+    (redis.get as any).mockResolvedValue(JSON.stringify({ ok: true, at: '2026-12-26T15:00:00Z', message: 'Espelho em dia.' }));
+    expect(await formatVaultStatus()).toContain('está tudo em dia');
   });
 
   it('AC7: sem cofre, mensagem acionável', async () => {

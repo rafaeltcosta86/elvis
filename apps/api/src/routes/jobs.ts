@@ -18,7 +18,8 @@ router.post('/jobs/:name/trigger', async (req, res) => {
     const { name } = req.params;
 
     // Validate job name
-    const validNames = ['briefing', 'checkin', 'review', 'emailSummary'];
+    // vaultMirror: espelho do cofre para o Claude Duet (issue #115); não é proativo, só copia e confere.
+    const validNames = ['briefing', 'checkin', 'review', 'emailSummary', 'vaultMirror'];
     if (!validNames.includes(name)) {
       return res.status(400).json({
         error: `Invalid job name. Valid names: ${validNames.join(', ')}`,

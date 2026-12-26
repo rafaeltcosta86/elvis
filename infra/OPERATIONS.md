@@ -96,6 +96,13 @@ desligados enquanto `PROACTIVE_JOBS_ENABLED != true` (o worker os ignora; a proa
 curl -X POST http://127.0.0.1:3000/jobs/briefing/trigger   # só tem efeito com PROACTIVE_JOBS_ENABLED=true
 ```
 
+O espelho do cofre (`vaultMirror`, a cada 15 min) também pode ser disparado na hora, para conferir o log:
+
+```bash
+curl -X POST http://127.0.0.1:3000/jobs/vaultMirror/trigger
+docker compose -f docker-compose.prod.yml logs --tail 20 worker | grep vaultMirror
+```
+
 ---
 
 ## Backup and restore
