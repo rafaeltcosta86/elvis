@@ -339,3 +339,39 @@ Após qualquer deploy em produção que envolva nova integração:
 O critério de sucesso é receber o **menor número possível de apontamentos do Sentinel**. Apontamentos do Sentinel em produção são regressões que chegaram ao usuário — a meta é zero.
 
 Problemas de integração não configurada (como OAuth do Outlook no M13) devem ser capturados no planejamento, não descobertos pelo usuário ao testar.
+
+---
+
+## Formato de spec de issue
+
+Toda issue de feature ou fix deve ter, no body, a user story, um separador `---` e os ACs. Nunca ACs isolados.
+
+```
+**Como** <persona>,
+**quero** <capacidade>,
+**para que** <motivo>.
+
+---
+
+## Contexto / fluxo envolvido
+<arquivos, funções ou etapas do pipeline que a mudança toca>
+
+## Acceptance Criteria
+**AC1 —** ...
+
+## Não deve
+<o que o resultado não pode fazer>
+```
+
+### Regras
+
+- **Persona real.** Para issues técnicas (workflows, refactors, infra), usar uma persona como "Como mantenedor do pipeline". Não forçar "usuário" quando não há um.
+- **"Para que" informa a intenção**, não repete o "quero". Se o motivo é só "para que funcione", reescrever.
+- **ACs verificáveis.** Cada AC deve virar um teste ou uma checagem objetiva. Usar Dado/quando/então quando houver condição.
+- **Contexto / fluxo envolvido** é obrigatório quando a mudança passa por mais de uma etapa de um pipeline (ex: normalização de áudio antes da classificação). Listar os arquivos ou funções por onde o dado passa.
+- **"Não deve"** é obrigatório em features que geram texto com LLM. Listar restrições negativas e, quando possível, exemplos de saída ruim e boa (ex: frases proibidas, tom, tamanho máximo).
+- **Bugs** usam o mesmo formato, com uma seção "Root cause" no lugar de "Contexto".
+
+### Por que isso importa
+
+Na análise das issues fechadas, o retrabalho veio de restrições negativas ausentes e de etapas do pipeline que a spec não citava (cascata do #68 até #91), e não da história de usuário. O "para que" ajuda o agente a decidir em casos ambíguos, mas quem o protege de retrabalho são os ACs verificáveis, o contexto do fluxo e as restrições do que não fazer.
