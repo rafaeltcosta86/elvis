@@ -260,16 +260,16 @@ do espelho é gerada na própria VPS.
 11. No Claude Duet: conectar o repositório `elvis-memoria` e criar a tarefa agendada de hora em hora
     (convenções em `_Elvis/README.md`, criado pelo Elvis na primeira execução do espelho).
 
-### Registro do AC0 (preencher após os passos 6 e 7)
+### Registro do AC0 (VPS, 26/12/2026, obsidian-headless 0.0.14)
 
 | Item | Resultado |
 |---|---|
-| Roda em Linux x64 no container | |
-| Tempo da primeira sincronização | |
-| Edição no Mac até aparecer na VPS | |
-| Pastas excluídas ausentes na VPS | |
-| Configurações do app (`.obsidian`) baixadas | |
-| Anexos baixados (não há opção "só notas") | |
+| Roda em Linux x64 no container | Sim (Ubuntu 24.04, imagem `node:22-slim`) |
+| Tempo da primeira sincronização | 84 s, só download (`pull-only`) |
+| Notas baixadas | 326 notas `.md` |
+| Edição no Mac até aparecer na VPS | 4 s (serviço contínuo, modo `bidirectional`) |
+| Pastas excluídas ausentes na VPS | Sim: as cinco subpastas excluídas da `Mckinsey` não desceram; na VPS ficam só `Mckinsey/1. Geral` e 9 notas soltas na raiz (decisão do dono; o Elvis não lê) |
+| Anexos baixados (não há opção "só notas") | 70 anexos; o Elvis e o espelho só usam `.md` |
 
 ### Operação
 
