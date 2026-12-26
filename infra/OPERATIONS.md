@@ -264,6 +264,7 @@ do espelho é gerada na própria VPS.
 
 | Item | Resultado |
 |---|---|
+| Backup do cofre antes da primeira sincronização | Feito no Mac (zip da pasta do cofre) |
 | Roda em Linux x64 no container | Sim (Ubuntu 24.04, imagem `node:22-slim`) |
 | Tempo da primeira sincronização | 84 s, só download (`pull-only`) |
 | Notas baixadas | 326 notas `.md` |
