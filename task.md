@@ -358,7 +358,7 @@ curl -X POST /webhook/nanoclaw -d '{"message":"/li oi"}'
 - [x] #106 opção B (mínimo seguro): resposta de contato cadastrado é avisada ao dono via `/webhook/baileys-contact`; nunca vira comando; desconhecido é ignorado
 - [ ] #106: escrever user story + ACs na issue (PM) e validar com mensagem real de contato
 - [x] HTTPS: Caddy no `docker-compose.prod.yml`; API só em `127.0.0.1:3000`; Caddy expõe apenas `/health`
-- [x] Outlook Mail desligado (`OUTLOOK_MAIL_ENABLED`, padrão off). Calendário Outlook mantido (pendente decisão do dono)
+- [x] Outlook Mail desligado (`OUTLOOK_MAIL_ENABLED`, padrão off). Calendário Outlook mantido por decisão do dono (2026-12-26)
 - [x] Proatividade exclusiva do Claude Duet: briefing, checkin, review, emailSummary, weeklyReport desligados (`PROACTIVE_JOBS_ENABLED`, padrão off); reminder e queueHealthCheck mantidos
 - [ ] Deploy na VPS + DNS de `ELVIS_DOMAIN` + smoke test (dono)
 - [ ] Dívida: rotas HTTP da API não têm autenticação própria; qualquer rota nova exposta no Caddy precisa de token antes

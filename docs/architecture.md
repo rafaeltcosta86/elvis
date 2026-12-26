@@ -240,7 +240,8 @@ Decisões do dono no canal do Claude Duet, após auditoria antes de religar o ch
 | Defesa em profundidade | `ownerGuard.isOwnerSender` nos webhooks de texto e áudio | A API não confia cegamente no gateway |
 | Resposta de contato (#106) | Opção B: detectar pelo remetente. Contato cadastrado → aviso ao dono (`/webhook/baileys-contact`), nunca comando. Desconhecido → ignorado | Avisar desconhecidos gastaria o rate limit global do WhatsApp e abriria spam |
 | Exposição HTTP | Caddy no compose (80/443); `api` só em `127.0.0.1:3000`; Caddyfile expõe **apenas `/health`** | As rotas da API não têm autenticação própria (tarefas, e-mail, calendário, jobs) e estavam abertas na porta 3000 |
-| Outlook Mail (conta corporativa) | Desligado por padrão: `OUTLOOK_MAIL_ENABLED=true` religa | Dono não quer o e-mail corporativo lido num servidor pessoal. Calendário Outlook mantido por ora |
+| Outlook Mail (conta corporativa) | Desligado por padrão: `OUTLOOK_MAIL_ENABLED=true` religa | Dono não quer o e-mail corporativo lido num servidor pessoal |
+| Outlook Calendar | **Mantido** como está (decisão do dono, 2026-12-26) | Só a leitura de e-mail sai; agenda continua útil para eventos com aprovação |
 | Proatividade | Exclusiva do **Claude Duet**. `briefing`, `checkin`, `review`, `emailSummary`, `weeklyReport` desligados (`PROACTIVE_JOBS_ENABLED=true` religa); `reminder` e `queueHealthCheck` mantidos | Evita mensagens em dobro. Worker remove os agendamentos antigos do Redis ao subir |
 
 > Substitui a linha "Caddy" do M9: o Caddy agora está de fato no compose, mas **não** faz proxy de tudo.
