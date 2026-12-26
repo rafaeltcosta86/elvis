@@ -518,6 +518,19 @@ describe('Webhook — EMAIL intent', () => {
     expect(getEmailSummary).toHaveBeenCalledTimes(1);
   });
 
+  it('omite a linha do Outlook quando o Outlook Mail está desligado', async () => {
+    (getEmailSummary as any).mockResolvedValue({
+      outlook: { important: [], total: 0, disabled: true },
+      gmail: { important: [{ id: 'g1' }], total: 3 },
+    });
+
+    await webhookPost('/email');
+
+    const sentText: string = (sendWhatsApp as any).mock.calls[0][1];
+    expect(sentText).not.toContain('Outlook');
+    expect(sentText).toContain('Gmail: 1 importante(s) / 3 total');
+  });
+
   it('should send formatted WhatsApp message with email counts', async () => {
     (getEmailSummary as any).mockResolvedValue({
       outlook: { important: [{ id: 'e1' }], total: 8 },

@@ -43,6 +43,8 @@ describe('Email Routes', () => {
     vi.clearAllMocks();
     delete process.env.DRY_RUN;
     delete process.env.SEND_ENABLED;
+    // Testes legados cobrem o caminho com Outlook Mail ligado; o desligado tem bloco próprio.
+    process.env.OUTLOOK_MAIL_ENABLED = 'true';
 
     // $transaction mock: interactive form passes prisma itself as tx so that
     // mockResolvedValue setups on prisma.communication/auditLog are picked up.
@@ -448,6 +450,60 @@ describe('Email Routes', () => {
         .send({ communication_id: 'comm-1', confirmed: true });
 
       expect(res.status).toBe(502);
+    });
+  });
+
+  // ─── Outlook Mail desligado (e-mail corporativo fora do Elvis) ─────────────
+
+  describe('Outlook Mail desligado (OUTLOOK_MAIL_ENABLED != true)', () => {
+    beforeEach(() => {
+      delete process.env.OUTLOOK_MAIL_ENABLED;
+    });
+
+    it('recusa rascunho OUTLOOK com 403 e mensagem acionável, sem gravar nada', async () => {
+      const res = await request(app).post('/email/draft').send({
+        provider: 'OUTLOOK',
+        to: 'x@empresa.com',
+        subject: 'Oi',
+        body: 'Teste',
+      });
+
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/Outlook Mail desativado/);
+      expect(prisma.communication.create).not.toHaveBeenCalled();
+    });
+
+    it('continua aceitando rascunho GMAIL', async () => {
+      (prisma.communication.create as any).mockResolvedValue({ id: 'comm-g' });
+      (prisma.auditLog.create as any).mockResolvedValue({});
+
+      const res = await request(app).post('/email/draft').send({
+        provider: 'GMAIL',
+        to: 'x@gmail.com',
+        subject: 'Oi',
+        body: 'Teste',
+      });
+
+      expect(res.status).toBe(200);
+    });
+
+    it('recusa envio de comunicação OUTLOOK pendente sem chamar o Graph', async () => {
+      process.env.SEND_ENABLED = 'true';
+      (prisma.communication.findUnique as any).mockResolvedValue({
+        id: 'comm-o',
+        status: 'AWAITING_APPROVAL',
+        provider: 'OUTLOOK',
+        to: 'x@empresa.com',
+        subject: 'Oi',
+        body: 'Teste',
+      });
+
+      const res = await request(app).post('/email/send').send({ communication_id: 'comm-o', confirmed: true });
+
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/Outlook Mail desativado/);
+      expect(outlookSendEmail).not.toHaveBeenCalled();
+      expect(prisma.communication.update).not.toHaveBeenCalled();
     });
   });
 });

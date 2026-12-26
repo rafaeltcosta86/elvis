@@ -39,6 +39,7 @@ function makeEmail(overrides: Partial<NormalizedEmail> = {}): NormalizedEmail {
 describe('getEmailSummary', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.OUTLOOK_MAIL_ENABLED = 'true';
   });
 
   it('should throw when no Microsoft token is configured', async () => {
@@ -125,5 +126,33 @@ describe('getEmailSummary', () => {
 
     expect(result.outlook.important).toEqual([]);
     expect(result.gmail.important).toEqual([]);
+  });
+});
+
+describe('getEmailSummary — Outlook Mail desligado (padrão)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.OUTLOOK_MAIL_ENABLED;
+  });
+
+  it('não lê o Outlook nem exige token Microsoft; resume só o Gmail', async () => {
+    (getToken as any).mockResolvedValue(null);
+    (getTokenForProvider as any).mockResolvedValue('google-blob');
+    (createGmailClient as any).mockResolvedValue({
+      listTodayEmails: vi.fn().mockResolvedValue([makeEmail({ id: 'g1' }), makeEmail({ id: 'g2' })]),
+    });
+    (classifyImportance as any).mockReturnValue(false);
+
+    const result = await getEmailSummary();
+
+    expect(getToken).not.toHaveBeenCalled();
+    expect(outlookListTodayEmails).not.toHaveBeenCalled();
+    expect(result.outlook).toEqual({ important: [], total: 0, disabled: true });
+    expect(result.gmail.total).toBe(2);
+  });
+
+  it('continua exigindo o token do Gmail', async () => {
+    (getTokenForProvider as any).mockResolvedValue(null);
+    await expect(getEmailSummary()).rejects.toThrow('Gmail OAuth not configured');
   });
 });

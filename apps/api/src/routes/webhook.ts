@@ -383,9 +383,12 @@ async function handleIncomingWhatsApp(
           responseText =
             '📧 Não consegui buscar seus e-mails agora. Configure o OAuth ou tente novamente.';
         } else {
+          const outlookLine = summary.outlook.disabled
+            ? ''
+            : `Outlook: ${summary.outlook.important.length} importantes / ${summary.outlook.total} total\n`;
           responseText =
             `📧 E-mails de hoje:\n` +
-            `Outlook: ${summary.outlook.important.length} importantes / ${summary.outlook.total} total\n` +
+            outlookLine +
             `Gmail: ${summary.gmail.important.length} importante(s) / ${summary.gmail.total} total`;
         }
         break;
