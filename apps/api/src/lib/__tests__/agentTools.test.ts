@@ -1,4 +1,7 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { promises as fsp } from 'fs';
+import os from 'os';
+import path from 'path';
 
 vi.mock('../prisma', () => ({
   default: {
@@ -31,7 +34,7 @@ import { sendWhatsApp } from '../nanoclawClient';
 import { AGENT_TOOLS, executeTool, type ToolContext } from '../agentTools';
 
 const OWNER = '551199999999';
-const newCtx = (): ToolContext => ({ senderId: OWNER, proposal: null });
+const newCtx = (ownerMessage = ''): ToolContext => ({ senderId: OWNER, ownerMessage, proposal: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -60,6 +63,10 @@ describe('definição das ferramentas', () => {
         "propor_mensagem_whatsapp",
         "propor_evento_agenda",
         "propor_apagar_contato",
+        "buscar_no_cofre",
+        "ler_nota",
+        "anotar_no_cofre",
+        "delegar_ao_duet",
       ]
     `);
     for (const t of AGENT_TOOLS) {
@@ -253,5 +260,69 @@ describe('propostas', () => {
     const out = await executeTool('propor_mensagem_whatsapp', { contato: 'Zé', mensagem: 'oi' }, newCtx());
     expect(out.isError).toBe(true);
     expect(prisma.communication.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('cofre do Obsidian (issue #115)', () => {
+  // Cofre falso em pasta temporária; nenhum conteúdo real.
+  let root: string;
+
+  beforeEach(async () => {
+    root = await fsp.mkdtemp(path.join(os.tmpdir(), 'cofre-tools-'));
+    await fsp.mkdir(path.join(root, 'Mckinsey', 'Clientes'), { recursive: true });
+    await fsp.writeFile(path.join(root, 'Mckinsey', 'Clientes', 'x.md'), 'Projeto Kiwi segredo');
+    await fsp.writeFile(path.join(root, 'README.md'), 'Projeto Kiwi: convenções do cofre');
+    process.env.VAULT_PATH = root;
+  });
+
+  afterEach(async () => {
+    await fsp.rm(root, { recursive: true, force: true });
+    delete process.env.VAULT_PATH;
+  });
+
+  it('AC3: buscar_no_cofre devolve trechos e o audit_log registra vault.search sem o conteúdo', async () => {
+    const out = await executeTool('buscar_no_cofre', { termos: 'kiwi' }, newCtx());
+    expect(out.isError).toBe(false);
+    const data = JSON.parse(out.content);
+    expect(data.resultados.map((r: any) => r.caminho)).toEqual(['README.md']);
+    const audit = (prisma.auditLog.create as any).mock.calls[0][0].data;
+    expect(audit).toMatchObject({ actor: 'elvis-agent', action: 'vault.search' });
+    expect(audit.summary).not.toMatch(/kiwi|convenções/i);
+  });
+
+  it('AC2: ler_nota fora da regra volta como erro de ferramenta, sem abrir o arquivo', async () => {
+    const out = await executeTool('ler_nota', { caminho: 'Mckinsey/Clientes/x.md' }, newCtx());
+    expect(out.isError).toBe(true);
+    expect(out.content).not.toContain('segredo');
+  });
+
+  it('AC4: anotar_no_cofre só com palavras da mensagem do dono', async () => {
+    const owner = 'anota que eu não marco nada antes das 10h';
+    const ok1 = await executeTool('anotar_no_cofre', { texto: 'não marcar nada antes das 10h' }, newCtx(owner));
+    expect(ok1.isError).toBe(false);
+    expect((prisma.auditLog.create as any).mock.calls.at(-1)[0].data.action).toBe('vault.note_added');
+    const refused = await executeTool('anotar_no_cofre', { texto: 'ligar para o gerente do banco' }, newCtx(owner));
+    expect(refused).toMatchObject({ isError: true });
+    expect(refused.content).toMatch(/palavras dele/);
+  });
+
+  it('AC5: delegar_ao_duet cria a fila, grava duet.delegated e diz o prazo esperado', async () => {
+    const owner = 'passa pro Claude Duet: comparar planos de celular com 5G';
+    const out = await executeTool(
+      'delegar_ao_duet',
+      { titulo: 'Planos de celular 5G', pedido: 'comparar planos de celular com 5G', contexto: null, prazo: null },
+      newCtx(owner)
+    );
+    expect(out.isError).toBe(false);
+    expect(JSON.parse(out.content)).toMatchObject({ status: 'na_fila', resultado_esperado: expect.stringContaining('~1 hora') });
+    expect((prisma.auditLog.create as any).mock.calls.at(-1)[0].data.action).toBe('duet.delegated');
+    expect(sendWhatsApp).not.toHaveBeenCalled();
+  });
+
+  it('AC7: sem cofre, a ferramenta devolve a mensagem acionável e não lança', async () => {
+    delete process.env.VAULT_PATH;
+    const out = await executeTool('buscar_no_cofre', { termos: 'kiwi' }, newCtx());
+    expect(out).toMatchObject({ isError: true });
+    expect(out.content).toContain('❌ Cofre do Obsidian não configurado no servidor');
   });
 });

@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq';
 import { onJobFailed, checkQueueHealth } from './alertService';
+import { vaultMirrorJob, checkVaultHealth } from '../jobs/vaultMirror';
 
 const redisConnection = {
   host: process.env.REDIS_HOST || 'redis',
@@ -79,6 +80,10 @@ export async function initScheduler(
         break;
       case 'queueHealthCheck':
         await checkQueueHealth();
+        await checkVaultHealth();
+        break;
+      case 'vaultMirror':
+        await vaultMirrorJob();
         break;
       default:
         console.log(`unknown job: ${job.name}`);
@@ -187,11 +192,24 @@ export async function initScheduler(
     }
   );
 
+  // Espelho do cofre do Obsidian para o Claude Duet (issue #115). Sem configuração, só registra o estado.
+  await schedulerQueue.add(
+    'vaultMirror',
+    {},
+    {
+      repeat: {
+        pattern: '*/15 * * * *', // a cada 15 min
+        tz: 'America/Sao_Paulo',
+      },
+      removeOnComplete: true,
+    }
+  );
+
   console.log('scheduler initialized');
   console.log(
     proactive
-      ? '7 cron jobs registered: briefing (07:30), checkin (13:30), review (20:00), emailSummary (18:00), weeklyReport (Sun 20:00), reminder (every minute), queueHealthCheck (hourly)'
-      : '2 cron jobs registered: reminder (every minute), queueHealthCheck (hourly)'
+      ? '8 cron jobs registered: briefing (07:30), checkin (13:30), review (20:00), emailSummary (18:00), weeklyReport (Sun 20:00), reminder (every minute), queueHealthCheck (hourly), vaultMirror (every 15 min)'
+      : '3 cron jobs registered: reminder (every minute), queueHealthCheck (hourly), vaultMirror (every 15 min)'
   );
 
   return worker;

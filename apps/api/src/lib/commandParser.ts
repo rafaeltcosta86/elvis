@@ -16,6 +16,7 @@ export type Intent =
   | 'LIST_COMMANDS'
   | 'DESCRIBE_COMMAND'
   | 'COST'
+  | 'STATUS'
   | 'UNKNOWN';
 
 export interface ParsedCommand {
@@ -44,6 +45,7 @@ export const COMMAND_REGISTRY = [
   { name: '/menos-proativo', desc: 'Diminui a proatividade do Elvis' },
   { name: '/corrigir', desc: 'Reseta suas preferências aprendidas' },
   { name: '/custo', desc: 'Gasto do cérebro com Claude: hoje, no mês e % do teto' },
+  { name: '/status', desc: 'Cofre do Obsidian: última sincronização e espelho para o Claude Duet' },
   { name: '/confirmar', desc: 'Confirma uma ação pendente', usage: '/confirmar <id>' },
   { name: '/cancelar', desc: 'Cancela uma ação pendente', usage: '/cancelar <id>' },
   { name: '/comandos', desc: 'Lista todos os comandos disponíveis' },
@@ -129,6 +131,11 @@ export function parseCommand(text: string): ParsedCommand {
   // /custo
   if (/^\/custo$/i.test(trimmed)) {
     return { intent: 'COST' };
+  }
+
+  // /status
+  if (/^\/status$/i.test(trimmed)) {
+    return { intent: 'STATUS' };
   }
 
   // /corrigir

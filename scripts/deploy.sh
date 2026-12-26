@@ -17,7 +17,7 @@ echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Starting Elvis deploy"
 
 if [[ "$SKIP_BUILD" == false ]]; then
   echo "--- Building images ---"
-  $COMPOSE build --no-cache api worker baileys
+  $COMPOSE build --no-cache api worker baileys obsidian
 fi
 
 echo "--- Starting infrastructure ---"
