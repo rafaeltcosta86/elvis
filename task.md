@@ -350,6 +350,20 @@ curl -X POST /webhook/nanoclaw -d '{"message":"/li oi"}'
 - [x] Passar transcrição ao `handleIncomingWhatsApp` como texto normal
 - [x] Testar com mensagens de voz reais no WhatsApp
 
+### M13 — Segurança e escopo (2026-12-26) [TRAD]
+
+**Contexto:** auditoria antes de religar o chip. Decisões do dono no canal do Claude Duet (2026-12-26). Refs #106.
+
+- [x] Só o dono comanda: ponte Baileys classifica remetente (`senderFilter.ts`); DM só é comando se vier do dono (PN, JID alternativo, mapa LID→PN ou `OWNER_LID`); API recusa `sender_id` que não seja dono/self-chat/grupo de comandos (`ownerGuard.ts`)
+- [x] #106 opção B (mínimo seguro): resposta de contato cadastrado é avisada ao dono via `/webhook/baileys-contact`; nunca vira comando; desconhecido é ignorado
+- [ ] #106: escrever user story + ACs na issue (PM) e validar com mensagem real de contato
+- [x] HTTPS: Caddy no `docker-compose.prod.yml`; API só em `127.0.0.1:3000`; Caddy expõe apenas `/health`
+- [x] Outlook Mail desligado (`OUTLOOK_MAIL_ENABLED`, padrão off). Calendário Outlook mantido (pendente decisão do dono)
+- [x] Proatividade exclusiva do Claude Duet: briefing, checkin, review, emailSummary, weeklyReport desligados (`PROACTIVE_JOBS_ENABLED`, padrão off); reminder e queueHealthCheck mantidos
+- [ ] Deploy na VPS + DNS de `ELVIS_DOMAIN` + smoke test (dono)
+- [ ] Dívida: rotas HTTP da API não têm autenticação própria; qualquer rota nova exposta no Caddy precisa de token antes
+- [ ] Dívida: `pnpm lint` quebrado em `main` (regra `@typescript-eslint/explicit-function-return-types` não existe; o nome certo é `explicit-function-return-type`)
+
 ---
 
 ## Definições
@@ -449,3 +463,4 @@ pnpm lint && pnpm build
 | 2026-04-26 | Fix [COWORK] concluído: Implementada camada de correção fonética pós-Whisper para nomes próprios ambíguos (ex: Cloud Code -> Claude Code) — **309 testes passando** ✅ |
 | 2026-04-28 | Feat [COWORK] concluído: Adicionados comandos `/comandos` (lista) e `/<cmd> desc` (ajuda detalhada) com registro centralizado — **263 testes passando** ✅ |
 | 2026-05-15 | Reminders [COWORK] concluído: Implementação de lembretes automáticos na criação de tarefas, job de disparo e snooze (1h, 4h, amanhã) — **M12 completo** ✅ |
+| 2026-12-26 | M13 [TRAD] Segurança e escopo: só o dono comanda (fecha DM de estranho virando comando/confirmação), aviso de resposta de contato (#106 opção B), Caddy + API fora da internet, Outlook Mail e jobs proativos desligados por flag — **284 api + 29 worker + 12 shared + 18 baileys testes** ✅ |

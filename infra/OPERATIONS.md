@@ -89,8 +89,11 @@ docker compose -f docker-compose.prod.yml logs --tail=50 caddy
 
 ### Manual job trigger (só de dentro do VPS)
 
+Os jobs aceitos pela rota (`briefing`, `checkin`, `review`, `emailSummary`) são proativos e ficam
+desligados enquanto `PROACTIVE_JOBS_ENABLED != true` (o worker os ignora; a proatividade é do Claude Duet).
+
 ```bash
-curl -X POST http://127.0.0.1:3000/jobs/reminder/trigger
+curl -X POST http://127.0.0.1:3000/jobs/briefing/trigger   # só tem efeito com PROACTIVE_JOBS_ENABLED=true
 ```
 
 ---
