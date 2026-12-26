@@ -44,6 +44,9 @@ import { sendWhatsApp } from '../../lib/nanoclawClient';
 import prisma from '../../lib/prisma';
 import redis from '../../lib/redis';
 
+// Só o dono comanda o Elvis (ownerGuard): o sender_id dos testes é o dono.
+process.env.OWNER_PHONE = '5511996800178';
+
 const app = express();
 app.use(express.json());
 app.use(webhookRouter);

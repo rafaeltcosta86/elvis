@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # smoke-test.sh — Post-deploy smoke tests
 # Usage: ./scripts/smoke-test.sh [BASE_URL]
-# Example: ./scripts/smoke-test.sh https://elvis.example.com
+# Example (no VPS): ./scripts/smoke-test.sh http://127.0.0.1:3000
+# Pelo domínio público só /health responde; as demais rotas ficam fechadas no Caddy.
 
 set -euo pipefail
 
@@ -19,7 +20,7 @@ check() {
 
   if [[ "$response" != "$expected_status" ]]; then
     echo "FAIL [$label] expected HTTP $expected_status, got $response — $url"
-    ((FAIL++))
+    FAIL=$((FAIL + 1))
     return
   fi
 
@@ -27,13 +28,13 @@ check() {
     body=$(cat /tmp/smoke_body)
     if ! echo "$body" | grep -q "$expected_body"; then
       echo "FAIL [$label] body missing '$expected_body' — $url"
-      ((FAIL++))
+      FAIL=$((FAIL + 1))
       return
     fi
   fi
 
   echo "PASS [$label] $url"
-  ((PASS++))
+  PASS=$((PASS + 1))
 }
 
 echo "=== Elvis Smoke Tests — $BASE_URL ==="

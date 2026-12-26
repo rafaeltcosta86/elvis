@@ -5,6 +5,7 @@ import { sendEmail as outlookSendEmail } from '../lib/outlookMailClient';
 import { createGmailClient } from '../lib/gmailClient';
 import prisma from '../lib/prisma';
 import { sanitizeError } from '../lib/logger';
+import { isOutlookMailEnabled, OUTLOOK_MAIL_DISABLED_MESSAGE } from '../lib/featureFlags';
 
 const router = Router();
 
@@ -43,6 +44,11 @@ router.post('/email/draft', async (req, res) => {
   }
 
   const { provider, to, subject, body, thread_id } = parsed.data;
+
+  if (provider === 'OUTLOOK' && !isOutlookMailEnabled()) {
+    res.status(403).json({ error: OUTLOOK_MAIL_DISABLED_MESSAGE });
+    return;
+  }
 
   try {
     const comm = await prisma.$transaction(async (tx) => {
@@ -106,6 +112,11 @@ router.post('/email/send', async (req, res) => {
 
   if (comm.status === 'SENT') {
     res.status(409).json({ error: 'Email already sent' });
+    return;
+  }
+
+  if (comm.provider === 'OUTLOOK' && !isOutlookMailEnabled()) {
+    res.status(403).json({ error: OUTLOOK_MAIL_DISABLED_MESSAGE });
     return;
   }
 

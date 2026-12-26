@@ -23,6 +23,7 @@ import {
   listContacts,
   updateContact,
   deleteContact,
+  findByPhone,
 } from '../contactService';
 
 const linic = {
@@ -197,5 +198,18 @@ describe('deleteContact', () => {
       where: { id: 'c1' },
     });
     expect(result).toEqual(linic);
+  });
+});
+
+describe('findByPhone', () => {
+  it('encontra contato tolerando o 9º dígito e formatação', async () => {
+    (prisma.contact.findMany as any).mockResolvedValue([linic]);
+    expect(await findByPhone('+55 (11) 98888-0000')).toEqual(linic);
+    expect(await findByPhone('551188880000')).toEqual(linic);
+  });
+
+  it('retorna null quando nenhum contato tem o número', async () => {
+    (prisma.contact.findMany as any).mockResolvedValue([linic]);
+    expect(await findByPhone('5511977776666')).toBeNull();
   });
 });

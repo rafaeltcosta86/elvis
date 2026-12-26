@@ -229,6 +229,25 @@ prisma/            ← schema.prisma + migrations
 
 ---
 
+## M13 — Segurança e escopo ([TRAD], 2026-12-26)
+
+Decisões do dono no canal do Claude Duet, após auditoria antes de religar o chip.
+
+| Decisão | Escolha | Justificativa |
+|---------|---------|---------------|
+| Quem comanda o Elvis | **Só o dono**: self-chat, grupo de comandos (autor = dono) ou DM cujo remetente resolve para `OWNER_PHONE` | A ponte tratava todo DM como comando e reescrevia o remetente para `OWNER_PHONE`: um estranho podia pedir envios e confirmar com "1" (inclusive pendências do dono) |
+| Identificar o dono em DM `@lid` | `remoteJid` de telefone → `remoteJidAlt`/`participantAlt` → mapa LID→PN do Baileys 7 → `OWNER_LID` (env, opcional) | Seguro por padrão: sem prova de que é o dono, não é comando. `OWNER_LID` é a saída acionável se o PN não resolver |
+| Defesa em profundidade | `ownerGuard.isOwnerSender` nos webhooks de texto e áudio | A API não confia cegamente no gateway |
+| Resposta de contato (#106) | Opção B: detectar pelo remetente. Contato cadastrado → aviso ao dono (`/webhook/baileys-contact`), nunca comando. Desconhecido → ignorado | Avisar desconhecidos gastaria o rate limit global do WhatsApp e abriria spam |
+| Exposição HTTP | Caddy no compose (80/443); `api` só em `127.0.0.1:3000`; Caddyfile expõe **apenas `/health`** | As rotas da API não têm autenticação própria (tarefas, e-mail, calendário, jobs) e estavam abertas na porta 3000 |
+| Outlook Mail (conta corporativa) | Desligado por padrão: `OUTLOOK_MAIL_ENABLED=true` religa | Dono não quer o e-mail corporativo lido num servidor pessoal |
+| Outlook Calendar | **Mantido** como está (decisão do dono, 2026-12-26) | Só a leitura de e-mail sai; agenda continua útil para eventos com aprovação |
+| Proatividade | Exclusiva do **Claude Duet**. `briefing`, `checkin`, `review`, `emailSummary`, `weeklyReport` desligados (`PROACTIVE_JOBS_ENABLED=true` religa); `reminder` e `queueHealthCheck` mantidos | Evita mensagens em dobro. Worker remove os agendamentos antigos do Redis ao subir |
+
+> Substitui a linha "Caddy" do M9: o Caddy agora está de fato no compose, mas **não** faz proxy de tudo.
+
+---
+
 ## Revisões futuras (pontos em aberto)
 
 - ~~Validação de assinatura do webhook NanoClaw~~ → **resolvido:** Bearer token simples (`Authorization: Bearer <WEBHOOK_SECRET>` via env). Revisar se NanoClaw suportar HMAC no futuro.

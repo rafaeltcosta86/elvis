@@ -12,6 +12,7 @@ import FormData from 'form-data';
 import express from 'express';
 import { readdirSync, unlinkSync, existsSync } from 'fs';
 import { join } from 'path';
+import { classifyIncoming, type Classification, type FilterConfig } from './senderFilter';
 
 // Message store for getMessage retries (Signal protocol re-encryption)
 const msgStore = new Map<string, proto.IMessage>();
@@ -43,6 +44,60 @@ let connected = false;
 let sessionReady = false; // true after WhatsApp finishes offline-notif sync
 let qrCode: string | null = null;
 let isFirstConnect = true;
+
+function filterConfig(): FilterConfig {
+  const ownerJid = `${OWNER_PHONE}@s.whatsapp.net`;
+  return {
+    ownerPhone: OWNER_PHONE,
+    selfChatJid: process.env.SELF_CHAT_JID ?? ownerJid,
+    commandGroupJid: process.env.COMMAND_GROUP_JID ?? '',
+    ownerLid: process.env.OWNER_LID || undefined,
+  };
+}
+
+/** Resolve um @lid para o número (PN) usando o mapa LID→PN do Baileys 7. */
+async function resolveLidToPn(lid: string): Promise<string | null> {
+  try {
+    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(lid);
+    return pn ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mensagem de alguém que não é o dono: nunca vira comando. Encaminha o texto à API,
+ * que só avisa o dono se o remetente for um contato cadastrado (issue #106, opção B).
+ */
+async function forwardContactMessage(
+  msg: proto.IWebMessageInfo,
+  cls: Extract<Classification, { kind: 'contact' }>,
+): Promise<void> {
+  // Por ora só texto: áudio/mídia de contato não é encaminhado nem processado (fora do
+  // escopo do M13; ver #106). Nunca vira comando.
+  const text = msg.message?.conversation ?? msg.message?.extendedTextMessage?.text ?? '';
+  if (!text.trim()) {
+    console.log(`[FILTER] mensagem sem texto de não-dono ignorada jid=${cls.jid}`);
+    return;
+  }
+  const msgId = msg.key?.id ?? '';
+  if (!markProcessed(msgId)) return;
+  try {
+    await axios.post(
+      `${ELVIS_API_URL}/webhook/baileys-contact`,
+      {
+        from_phone: cls.phone,
+        from_jid: cls.jid,
+        push_name: msg.pushName ?? null,
+        message_text: text,
+        message_id: msgId,
+      },
+      { headers: { Authorization: `Bearer ${BAILEYS_WEBHOOK_SECRET}` }, timeout: 10_000 },
+    );
+  } catch (err) {
+    console.error('[Baileys] Erro ao encaminhar mensagem de contato:', err instanceof Error ? err.message : err);
+  }
+}
 
 // ─── Baileys connection ────────────────────────────────────────────────────
 
@@ -162,22 +217,27 @@ async function connect(): Promise<void> {
       if (!msg.message) continue;
 
       const remoteJid = msg.key.remoteJid ?? '';
-      const fromMe = msg.key.fromMe ?? false;
-      const ownerJid = `${OWNER_PHONE}@s.whatsapp.net`;
-
-      // Accept: self-chat (fromMe=true) OR command group (owner is sender)
-      const selfChatJid = process.env.SELF_CHAT_JID ?? ownerJid;
-      const commandGroupJid = process.env.COMMAND_GROUP_JID ?? '';
       const participant = msg.key.participant ?? '';
-      const isOwnerSender = fromMe || participant.startsWith(OWNER_PHONE) || participant === selfChatJid;
-      const isSelfChat = fromMe && remoteJid === selfChatJid;
-      const isCommandGroup = !!commandGroupJid && remoteJid === commandGroupJid && isOwnerSender;
-      // WhatsApp uses @lid (privacy-preserving local ID) for incoming DMs — cannot compare
-      // to OWNER_PHONE@s.whatsapp.net. Since the Elvis chip is private and dedicated,
-      // any non-group non-broadcast incoming DM is treated as an owner command.
-      const isOwnerDm = !fromMe && !remoteJid.endsWith('@g.us') && !remoteJid.endsWith('@broadcast');
-      console.log(`[FILTER] isSelf=${isSelfChat} isGroup=${isCommandGroup} isOwnerDm=${isOwnerDm} cmdJid="${commandGroupJid}" remoteJid="${remoteJid}" jidMatch=${remoteJid === commandGroupJid} isOwner=${isOwnerSender} participant="${participant}" selfChatJid="${selfChatJid}"`);
-      if (!isSelfChat && !isCommandGroup && !isOwnerDm) continue;
+
+      // Só o dono comanda o Elvis (ver senderFilter.ts). WhatsApp usa @lid em DMs; quando o
+      // Baileys não entrega o JID alternativo (remoteJidAlt/participantAlt), resolvemos pelo mapa LID→PN.
+      const isGroupMsg = remoteJid.endsWith('@g.us');
+      const lidToResolve = isGroupMsg
+        ? (participant.endsWith('@lid') && !msg.key.participantAlt ? participant : '')
+        : (remoteJid.endsWith('@lid') && !msg.key.remoteJidAlt ? remoteJid : '');
+      const resolvedPn = lidToResolve ? await resolveLidToPn(lidToResolve) : null;
+
+      const cls = classifyIncoming(msg.key, filterConfig(), resolvedPn);
+      console.log(`[FILTER] kind=${cls.kind} remoteJid="${remoteJid}" participant="${participant}" resolvedPn=${resolvedPn ?? '-'}`);
+      if (cls.kind === 'ignore') continue;
+      if (cls.kind === 'contact') {
+        if (remoteJid.endsWith('@lid') && !cls.phone) {
+          console.log('[FILTER] DM @lid sem número resolvido — não é tratado como comando. Se for você, defina OWNER_LID com este JID no .env.prod');
+        }
+        await forwardContactMessage(msg, cls);
+        continue;
+      }
+      const replyTo = cls.replyTo;
 
       // ── Áudio (PTT ou audioMessage encaminhado) ──────────────────────────
       const audioMsg = msg.message.audioMessage ?? msg.message.ptvMessage ?? null;
@@ -194,8 +254,6 @@ async function connect(): Promise<void> {
             (msg.message.audioMessage as any)?.contextInfo?.isForwarded ??
             (msg.message.ptvMessage as any)?.contextInfo?.isForwarded
           );
-          const replyTo = remoteJid.endsWith('@g.us') ? remoteJid : OWNER_PHONE;
-
           console.log(`[Baileys] áudio recebido — mimetype=${mimetype} forwarded=${isForwarded} size=${(buffer as Buffer).length}`);
 
           const form = new FormData();
@@ -227,11 +285,9 @@ async function connect(): Promise<void> {
         continue;
       }
 
-      console.log(`[Baileys] self-chat → "${text}"`);
+      console.log(`[Baileys] comando do dono (${cls.channel}) → "${text}"`);
 
       try {
-        // For groups, reply to the group JID. For self-chat @lid, reply to OWNER_PHONE.
-        const replyTo = remoteJid.endsWith('@g.us') ? remoteJid : OWNER_PHONE;
         await axios.post(
           `${ELVIS_API_URL}/webhook/baileys`,
           {

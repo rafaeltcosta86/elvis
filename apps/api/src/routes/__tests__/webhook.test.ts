@@ -79,6 +79,9 @@ import {
 // findByName is mocked to return null by default (env var contacts used instead)
 import { classifyIntent, generateIntroduction } from '../../lib/llmService';
 
+// Só o dono comanda o Elvis (ownerGuard): o sender_id dos testes é o dono.
+process.env.OWNER_PHONE = '551199999999';
+
 const app = express();
 app.use(express.json());
 app.use('/', webhookRouter);
@@ -513,6 +516,19 @@ describe('Webhook — EMAIL intent', () => {
     await webhookPost('/email');
 
     expect(getEmailSummary).toHaveBeenCalledTimes(1);
+  });
+
+  it('omite a linha do Outlook quando o Outlook Mail está desligado', async () => {
+    (getEmailSummary as any).mockResolvedValue({
+      outlook: { important: [], total: 0, disabled: true },
+      gmail: { important: [{ id: 'g1' }], total: 3 },
+    });
+
+    await webhookPost('/email');
+
+    const sentText: string = (sendWhatsApp as any).mock.calls[0][1];
+    expect(sentText).not.toContain('Outlook');
+    expect(sentText).toContain('Gmail: 1 importante(s) / 3 total');
   });
 
   it('should send formatted WhatsApp message with email counts', async () => {

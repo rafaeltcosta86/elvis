@@ -1,5 +1,6 @@
 import prisma from './prisma';
 import type { Contact } from '@prisma/client';
+import { samePhone } from './ownerGuard';
 
 export async function findByAlias(alias: string): Promise<Contact | null> {
   return prisma.contact.findFirst({ where: { aliases: { has: alias } } });
@@ -9,6 +10,12 @@ export async function findByName(name: string): Promise<Contact | null> {
   return prisma.contact.findFirst({
     where: { name: { equals: name, mode: 'insensitive' } },
   });
+}
+
+/** Busca contato pelo telefone, tolerando formatação e o 9º dígito brasileiro. */
+export async function findByPhone(phone: string): Promise<Contact | null> {
+  const contacts = await prisma.contact.findMany();
+  return contacts.find((c) => samePhone(c.phone, phone)) ?? null;
 }
 
 export async function addAlias(contactName: string, alias: string): Promise<Contact> {
