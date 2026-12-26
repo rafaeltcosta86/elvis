@@ -14,6 +14,14 @@ services:
       - .env.prod
     environment:
       - NODE_ENV=production
+      - VAULT_PATH=/vault
+      - VAULT_SYNC_STATE_DIR=/obsidian-state
+    # Cofre do Obsidian (issue #115): somente leitura, com _Elvis por cima com escrita.
+    # O sistema de arquivos recusa escrita fora de _Elvis mesmo com bug no código.
+    volumes:
+      - ${VAULT_HOST_DIR:-/opt/elvis-data/vault}:/vault:ro
+      - ${VAULT_HOST_DIR:-/opt/elvis-data/vault}/_Elvis:/vault/_Elvis
+      - obsidian_state:/obsidian-state:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -31,6 +39,19 @@ services:
       - .env.prod
     environment:
       - NODE_ENV=production
+      - VAULT_PATH=/vault
+      - VAULT_SYNC_STATE_DIR=/obsidian-state
+      - VAULT_MIRROR_DIR=/data/mirror/elvis-memoria
+      - VAULT_MIRROR_KEY_PATH=/run/secrets-elvis/elvis-memoria-key
+    # Cofre do Obsidian (issue #115): somente leitura, com _Elvis por cima com escrita.
+    # O sistema de arquivos recusa escrita fora de _Elvis mesmo com bug no código.
+    volumes:
+      - ${VAULT_HOST_DIR:-/opt/elvis-data/vault}:/vault:ro
+      - ${VAULT_HOST_DIR:-/opt/elvis-data/vault}/_Elvis:/vault/_Elvis
+      - obsidian_state:/obsidian-state:ro
+      - vault_mirror:/data/mirror
+      # Deploy key só do repositório privado do espelho (permissão 600 no host).
+      - ${VAULT_MIRROR_KEY_HOST_PATH:-/opt/elvis-data/elvis-memoria-key}:/run/secrets-elvis/elvis-memoria-key:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -89,6 +110,24 @@ services:
     networks:
       - elvis_prod
 
+  # Obsidian Sync sem interface (issue #115). Sem segredos do .env.prod: só a lista de exclusões.
+  # Login e sync-setup são feitos pelo dono no terminal (infra/OPERATIONS.md, "Cofre do Obsidian").
+  obsidian:
+    build:
+      context: .
+      dockerfile: ./infra/obsidian/Dockerfile
+    restart: unless-stopped
+    environment:
+      - VAULT_EXCLUDED_FOLDERS=${VAULT_EXCLUDED_FOLDERS:-}
+      - OB_SYNC_MODE=${OB_SYNC_MODE:-bidirectional}
+      - OB_SYNC_INTERVAL=${OB_SYNC_INTERVAL:-60}
+    volumes:
+      - ${VAULT_HOST_DIR:-/opt/elvis-data/vault}:/vault
+      - ob_config:/ob-config
+      - obsidian_state:/obsidian-state
+    # Rede padrão do Docker: só precisa da internet (Obsidian Sync), não do Postgres nem do Redis.
+    network_mode: bridge
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -115,6 +154,9 @@ volumes:
   caddy_data:
   caddy_config:
   caddy_logs:
+  ob_config:
+  obsidian_state:
+  vault_mirror:
 
 networks:
   elvis_prod:

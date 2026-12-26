@@ -7,3 +7,6 @@ backups/
 *.dump
 .DS_Store
 .claude/
+# Cofre do Obsidian e dados do espelho nunca entram no repositório público (issue #115)
+/vault/
+/elvis-data/

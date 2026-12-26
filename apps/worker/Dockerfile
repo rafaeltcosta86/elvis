@@ -1,6 +1,7 @@
 FROM node:22-alpine
 
-RUN apk add --no-cache openssl
+# git e ssh: espelho do cofre para o repositório privado do Claude Duet (issue #115)
+RUN apk add --no-cache openssl git openssh-client
 
 WORKDIR /app
 

@@ -281,6 +281,30 @@ Decisões do dono no canal do Claude Duet, após auditoria antes de religar o ch
 
 ---
 
+## M15 — Cofre do Obsidian como memória (issue #115, [TRAD] 2026-12-26)
+
+Desenho A escolhido pelo dono: o cofre `obsidian-pessoal` sincroniza na VPS pelo Obsidian Headless e o
+worker espelha o que pode ser lido para um repositório privado que o Claude Duet lê.
+
+| Decisão | Escolha | Justificativa |
+|---------|---------|---------------|
+| Sincronização | Serviço `obsidian` (`infra/obsidian`, `node:22-slim` + `obsidian-headless` 0.0.14 fixo), `ob sync` em laço a cada 60 s, modo `bidirectional` | `ob sync-status` não dá a hora da última sincronização; o laço grava `/obsidian-state/ultima-sincronizacao` para o `/status` e o alerta de 6 h |
+| Onde fica o cofre | `/opt/elvis-data/vault`, **fora** de `/opt/elvis` | O build do Docker copia `/opt/elvis` inteiro (`COPY . .`); `vault/` também está no `.dockerignore` e no `.gitignore` |
+| Exclusões do Sync | `VAULT_EXCLUDED_FOLDERS` no `.env.prod`, reaplicado pelo serviço a cada subida; lista vazia impede a sincronização | Uma lista vazia limparia a exclusão e baixaria a Mckinsey inteira |
+| Notas soltas da raiz da `Mckinsey` | Ficam no disco da VPS (decisão do dono, 26/12) | A exclusão do Sync é só por pasta; o código não lê nem espelha |
+| Regra de leitura | **Inclusão** em `packages/shared/src/vault/policy.ts`: fora de `Mckinsey/` tudo `.md`; dentro, só `Mckinsey/1. Geral/**`; caixa diferente, nota solta e subpasta nova ficam de fora; caminhos em NFC; recusa `..`, absolutos, ocultos e links simbólicos | Defesa em profundidade além da exclusão do Sync |
+| Único ponto de disco | `packages/shared/src/vault/fsVault.ts` (api e worker usam o mesmo código) | A issue pedia `apps/api/src/lib/vault.ts`; o espelho roda no worker, que é outro pacote, então a regra foi para o `shared` e a api ficou com busca, leitura, anotação e delegação (`lib/vault.ts`) |
+| Escrita | Montagem do cofre somente leitura em api e worker, com `_Elvis` por cima com escrita; no código, só `.md` em `_Elvis/` | O sistema de arquivos recusa escrita fora de `_Elvis` mesmo com bug |
+| Ferramentas do cérebro | `buscar_no_cofre` (até ~8 mil caracteres), `ler_nota` (até 20 mil), `anotar_no_cofre`, `delegar_ao_duet` | Leitura grava `vault.search` / `vault.read` no `audit_log` sem conteúdo |
+| Origem do texto gravado | `anotar_no_cofre` e o pedido de `delegar_ao_duet` só aceitam texto cujas palavras (comparadas pelo começo, sem acento) estão em 60%+ na mensagem atual do dono | Texto de e-mail, contato ou do próprio cofre não vira anotação nem tarefa |
+| Fila do Claude Duet | `_Elvis/fila/AAAA-MM-DD-slug.md` (frontmatter `status`, `titulo`, `criado_em`, `prazo`, `origem`); resultado em `_Elvis/duet/<mesmo nome>.md` com `fila:` e `resumo:` | Um escritor por pasta; o worker só muda o frontmatter do item para `feito` |
+| Espelho | Job `vaultMirror` no worker a cada 15 min (`apps/worker/src/lib/vaultMirror.ts`, único ponto da deploy key); clone descartável; traz só `_Elvis/duet/*.md`; copia só o que a regra permite; confere o índice inteiro antes do push e aborta se houver caminho fora da regra | AC6 |
+| Chave do espelho | Deploy key ed25519 gerada na VPS (`scripts/elvis-memoria-key.sh`), escrita só em `elvis-memoria`, montada só no worker; host do GitHub conferido por `infra/obsidian/github_known_hosts` (ed25519, impressão digital conferida com a documentação do GitHub) | Invariante 3 no espírito: credencial isolada num só módulo |
+| Aviso do resultado | Uma mensagem ao dono por item da fila (idempotente pelo frontmatter `avisado_em` e por uma chave no Redis), fora do horário de silêncio; falha no envio tenta na próxima execução | Exceção autorizada à regra "proatividade só no Claude Duet" (decisão 6) |
+| Saúde | `/status` (WhatsApp e HTTP) mostra a última sincronização, subpastas da Mckinsey fora da exclusão e o estado do espelho; o `queueHealthCheck` alerta uma vez por dia por problema | AC2, AC7, AC8 |
+
+---
+
 ## Revisões futuras (pontos em aberto)
 
 - ~~Validação de assinatura do webhook NanoClaw~~ → **resolvido:** Bearer token simples (`Authorization: Bearer <WEBHOOK_SECRET>` via env). Revisar se NanoClaw suportar HMAC no futuro.

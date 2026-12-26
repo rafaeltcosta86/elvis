@@ -199,6 +199,93 @@ Alerts are suppressed during quiet hours (22:00–07:00 BRT).
 
 ---
 
+## Cofre do Obsidian (issue #115)
+
+O cofre `obsidian-pessoal` sincroniza na VPS pelo cliente oficial sem interface do Obsidian Sync
+(**Obsidian Headless**, pacote npm `obsidian-headless`, comando `ob`, beta aberto, Node 22+).
+O Elvis lê o cofre por inclusão (da `Mckinsey`, só `Mckinsey/1. Geral`) e escreve só em `_Elvis/`.
+O worker espelha as notas permitidas para um repositório **privado** que o Claude Duet lê.
+
+Nenhuma senha ou token passa pelo chat: o login do Obsidian é digitado só no terminal, e a chave
+do espelho é gerada na própria VPS.
+
+### O que já se sabe do cliente (conferido no pacote 0.0.14, 26/12/2026)
+
+- Roda em Linux x64 (testado: `ob --help` e `ob sync-status` funcionam; só a data de criação dos
+  arquivos não é preservada no Linux, o que não afeta a sincronização).
+- A sessão do `ob login` fica em `$XDG_CONFIG_HOME/obsidian-headless` (volume `ob_config`).
+- `--excluded-folders` compara o caminho inteiro (igual ou começando por `pasta/`), então
+  `Mckinsey/Clientes` exclui só essa subpasta. O cliente normaliza caminhos em NFC.
+- `--configs ""` desliga as configurações do app.
+- **Não existe opção para baixar só notas.** `--file-types ""` não zera: volta ao padrão (imagens,
+  áudio, vídeo e PDF). Notas `.md`, `.canvas` e `.base` sempre sincronizam. Os anexos descem para a
+  VPS, mas o Elvis só lê `.md` e o espelho só leva `.md`.
+- `ob sync-status` não informa a hora da última sincronização. Por isso o serviço `obsidian` roda
+  `ob sync` em laço (a cada `OB_SYNC_INTERVAL` segundos, padrão 60) e grava a hora em
+  `/obsidian-state/ultima-sincronizacao`; o `/status` e o health-check leem dali.
+
+### Decisões do dono que valem aqui
+
+- Notas soltas na raiz da `Mckinsey`: **ficam como estão** (26/12). Elas descem para o disco da VPS,
+  porque a exclusão do Sync só funciona por pasta, mas o Elvis não as lê e o espelho não as leva.
+- Criptografia padrão do Obsidian Sync (sem senha de cofre).
+
+### Passo a passo (na ordem)
+
+1. **Backup do cofre, no Mac, antes da primeira sincronização na VPS.** Feche o Obsidian e compacte a
+   pasta do cofre (Finder: botão direito > Comprimir). Guarde o `.zip` fora da pasta do cofre.
+2. **Código e configuração.** Em `/opt/elvis`: `git pull`. Copie o bloco "Cofre do Obsidian" do
+   `.env.prod.example` para o `.env.prod` (mantenha `VAULT_EXCLUDED_FOLDERS` e por enquanto
+   `OB_SYNC_MODE=pull-only`). O cofre fica em `/opt/elvis-data/vault`, fora de `/opt/elvis`,
+   porque o build do Docker copia `/opt/elvis` inteiro.
+3. `./scripts/obsidian.sh preparar` — cria as pastas e constrói a imagem.
+4. `./scripts/obsidian.sh login` — o Obsidian pede e-mail, senha e o código de 2 fatores. Só no terminal.
+   No fim aparece a lista de cofres da conta.
+5. `./scripts/obsidian.sh ligar "obsidian-pessoal"` (o nome exato da lista) — liga a pasta da VPS
+   ao cofre e aplica, antes de qualquer download, o modo só download e as exclusões.
+6. `./scripts/obsidian.sh teste` — primeira sincronização, só download, e a conferência do AC0:
+   tempo, número de notas e anexos, nenhuma configuração do app e **cada pasta excluída ausente**
+   (comparação em NFC). Se alguma pasta excluída descer, o script para; apague a pasta do cofre na
+   VPS e avise no canal antes de seguir.
+7. No `.env.prod`, troque para `OB_SYNC_MODE=bidirectional` (para `_Elvis` voltar ao Mac) e rode
+   `./scripts/obsidian.sh servico`. Depois `./scripts/obsidian.sh latencia`: o script dá um texto,
+   você o cola em `_Elvis/teste-sincronizacao.md` no Mac, e ele mede quanto tempo leva para chegar.
+8. **Repositório privado do espelho.** No GitHub: New repository, nome `elvis-memoria`,
+   **Private**, sem README. No `.env.prod`: `VAULT_MIRROR_REPO=git@github.com:<seu-usuario>/elvis-memoria.git`.
+9. `./scripts/elvis-memoria-key.sh gerar` — gera a chave na VPS e mostra a parte pública. No
+   repositório `elvis-memoria`: Settings > Deploy keys > Add deploy key, cole, marque
+   **Allow write access**. Depois `./scripts/elvis-memoria-key.sh testar`.
+10. `./scripts/deploy.sh` — reconstrói api, worker e obsidian com as montagens novas. No WhatsApp,
+    `/status` mostra a última sincronização e o espelho (roda a cada 15 min).
+11. No Claude Duet: conectar o repositório `elvis-memoria` e criar a tarefa agendada de hora em hora
+    (convenções em `_Elvis/README.md`, criado pelo Elvis na primeira execução do espelho).
+
+### Registro do AC0 (preencher após os passos 6 e 7)
+
+| Item | Resultado |
+|---|---|
+| Roda em Linux x64 no container | |
+| Tempo da primeira sincronização | |
+| Edição no Mac até aparecer na VPS | |
+| Pastas excluídas ausentes na VPS | |
+| Configurações do app (`.obsidian`) baixadas | |
+| Anexos baixados (não há opção "só notas") | |
+
+### Operação
+
+- Status: `./scripts/obsidian.sh status`; logs: `docker compose -f docker-compose.prod.yml logs --tail 50 obsidian`.
+- Subpasta nova na `Mckinsey`: o `/status` e um alerta diário avisam. Inclua em
+  `VAULT_EXCLUDED_FOLDERS` e rode `./scripts/obsidian.sh servico` (o serviço reaplica as exclusões ao subir).
+- Recuperar nota apagada ou estragada (inclusive em `_Elvis`): histórico de versões do Obsidian Sync
+  no app do Mac (nota > Histórico de versões do Sync).
+- Desligar: `docker compose -f docker-compose.prod.yml --env-file .env.prod stop obsidian`. Para
+  desligar de vez e apagar a sessão:
+  `docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm obsidian ob sync-unlink --path /vault`.
+- Não use o app de desktop do Obsidian Sync na VPS ao mesmo tempo (a documentação do Obsidian avisa
+  sobre conflitos com dois métodos no mesmo aparelho).
+
+---
+
 ## Useful commands
 
 ```bash

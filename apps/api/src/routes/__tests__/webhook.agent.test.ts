@@ -121,6 +121,7 @@ describe('ELVIS_BRAIN=agent — comandos fixos (AC1)', () => {
     '/menos-proativo',
     '/corrigir',
     '/custo',
+    '/status',
     '1',
     '2',
     '/linic oi',

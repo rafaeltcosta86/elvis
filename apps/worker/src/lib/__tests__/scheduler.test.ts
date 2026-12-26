@@ -20,7 +20,13 @@ vi.mock('../alertService', () => ({
   checkQueueHealth: vi.fn(),
 }));
 
+vi.mock('../../jobs/vaultMirror', () => ({
+  vaultMirrorJob: vi.fn(),
+  checkVaultHealth: vi.fn(),
+}));
+
 import { initScheduler, PROACTIVE_JOBS } from '../scheduler';
+import { vaultMirrorJob, checkVaultHealth } from '../../jobs/vaultMirror';
 import { checkQueueHealth } from '../alertService';
 
 const handlers = {
@@ -53,9 +59,9 @@ describe('scheduler — proatividade exclusiva do Claude Duet', () => {
     queueMock.getRepeatableJobs.mockResolvedValue([]);
   });
 
-  it('por padrão registra só reminder e queueHealthCheck', async () => {
+  it('por padrão registra só reminder, queueHealthCheck e o espelho do cofre', async () => {
     await init();
-    expect(addedNames().sort()).toEqual(['queueHealthCheck', 'reminder']);
+    expect(addedNames().sort()).toEqual(['queueHealthCheck', 'reminder', 'vaultMirror']);
   });
 
   it('remove do Redis os agendamentos antigos dos jobs proativos', async () => {
@@ -87,13 +93,20 @@ describe('scheduler — proatividade exclusiva do Claude Duet', () => {
     await workerState.processor!({ name: 'queueHealthCheck' });
     expect(handlers.reminder).toHaveBeenCalledTimes(1);
     expect(checkQueueHealth).toHaveBeenCalledTimes(1);
+    expect(checkVaultHealth).toHaveBeenCalledTimes(1);
+  });
+
+  it('roda o espelho do cofre (issue #115)', async () => {
+    await init();
+    await workerState.processor!({ name: 'vaultMirror' });
+    expect(vaultMirrorJob).toHaveBeenCalledTimes(1);
   });
 
   it('PROACTIVE_JOBS_ENABLED=true religa tudo (reversível)', async () => {
     process.env.PROACTIVE_JOBS_ENABLED = 'true';
     await init();
     expect(addedNames().sort()).toEqual(
-      ['briefing', 'checkin', 'emailSummary', 'queueHealthCheck', 'reminder', 'review', 'weeklyReport'],
+      ['briefing', 'checkin', 'emailSummary', 'queueHealthCheck', 'reminder', 'review', 'vaultMirror', 'weeklyReport'],
     );
     expect(queueMock.removeRepeatableByKey).not.toHaveBeenCalled();
     await workerState.processor!({ name: 'briefing' });

@@ -33,6 +33,7 @@ import multer from 'multer';
 import redis from '../lib/redis';
 import { sanitizeError } from '../lib/logger';
 import { runAgent, isAgentBrainEnabled } from '../lib/agentBrain';
+import { formatVaultStatus } from '../lib/vaultStatus';
 import { formatCostReport } from '../lib/llmUsage';
 import {
   savePending,
@@ -434,6 +435,11 @@ async function handleIncomingWhatsApp(
 
       case 'COST': {
         responseText = await formatCostReport();
+        break;
+      }
+
+      case 'STATUS': {
+        responseText = await formatVaultStatus();
         break;
       }
 

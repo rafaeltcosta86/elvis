@@ -169,6 +169,13 @@ describe('parseCommand', () => {
     });
   });
 
+  describe('/status', () => {
+    it('reconhece /status como STATUS', () => {
+      expect(parseCommand('/status')).toEqual({ intent: 'STATUS' });
+      expect(parseCommand('/STATUS')).toEqual({ intent: 'STATUS' });
+    });
+  });
+
   describe('/custo', () => {
     it('reconhece /custo (maiúsculas ou minúsculas) como COST', () => {
       expect(parseCommand('/custo')).toEqual({ intent: 'COST' });

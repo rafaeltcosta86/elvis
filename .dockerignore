@@ -2,3 +2,8 @@ node_modules
 **/node_modules
 .git
 .env
+.env.prod
+backups
+# Cofre do Obsidian nunca entra numa imagem (issue #115)
+vault
+elvis-data

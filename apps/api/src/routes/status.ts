@@ -2,6 +2,7 @@ import { Router } from 'express';
 import prisma from '../lib/prisma';
 import redis from '../lib/redis';
 import { sanitizeError } from '../lib/logger';
+import { getVaultStatus } from '../lib/vaultStatus';
 
 const router = Router();
 const startTime = Date.now();
@@ -28,11 +29,18 @@ router.get('/status', async (_req, res) => {
 
   const uptime = Math.floor((Date.now() - startTime) / 1000);
 
+  // Cofre do Obsidian e espelho (issue #115). Falha aqui não derruba o /status.
+  const vault = await getVaultStatus().catch((err) => {
+    console.error('Vault status failed:', sanitizeError(err));
+    return null;
+  });
+
   res.json({
     version: '0.0.1',
     uptime,
     db: dbStatus,
     redis: redisStatus,
+    vault,
   });
 });
 
