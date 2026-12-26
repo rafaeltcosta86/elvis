@@ -213,16 +213,18 @@ prisma/            ← schema.prisma + migrations
 | Decisão | Escolha | Justificativa |
 |---------|---------|---------------|
 | Ferramenta | `pg_dump` via `docker exec` do container postgres | Sem dependências extras; dump custom format (-Fc) comprime melhor |
-| Retenção | 7 dias — `find backups/ -mtime +7 -delete` | Balance entre segurança e espaço em disco |
+| Retenção | 7 dias — `find backups/ -mtime +6 -delete`, só depois de um dump válido | Balance entre segurança e espaço em disco; um backup que falha não apaga os bons |
 | Destino | `$PROJECT_ROOT/backups/` no host | Simples; usuário responsável por replicar para S3/Dropbox se necessário |
-| Agendamento | Cron do VPS: `0 3 * * * /opt/elvis/scripts/backup.sh` | Às 03:00 UTC, baixo tráfego |
-| Restauração | `pg_restore -d elvis < backups/YYYYMMDD.dump` | Documentado no guia de operação |
+| Agendamento | `/etc/cron.d/elvis-backup` instalado por `scripts/install-backup-cron.sh` (03:00 UTC, log em `/var/log/elvis-backup.log` com logrotate) | Às 03:00 UTC, baixo tráfego; instalação idempotente em um comando (2026-12-26) |
+| Restauração | `scripts/restore.sh <dump>`: confere o dump, pede confirmação, recria o banco | Documentado no guia de operação |
+| Leitura do `.env.prod` | Nunca `source`: usuário/banco vêm do container `postgres`; o arquivo só vai para `docker compose --env-file` | O formato dotenv do Docker aceita valores com espaço sem aspas (ex.: `IMPORTANT_KEYWORDS`), que o bash executa como comando — quebrava o backup (2026-12-26) |
 
 ### Scripts de operação
 
 | Script | Função |
 |--------|--------|
 | `scripts/backup.sh` | Dump Postgres + retenção 7 dias |
+| `scripts/install-backup-cron.sh` | Agenda o backup diário na VPS (idempotente, `--uninstall`) |
 | `scripts/restore.sh` | Restaura dump específico |
 | `scripts/smoke-test.sh` | Valida /health, /status, /today após deploy |
 | `scripts/deploy.sh` | Pull imagens → migrate deploy → docker compose up -d |

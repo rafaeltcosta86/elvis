@@ -259,12 +259,13 @@ docker compose -f docker-compose.prod.yml up -d
 curl https://DOMINIO/health  # → { "status": "ok" }
 bash scripts/smoke-test.sh   # → todos os checks passam
 bash scripts/backup.sh && ls backups/  # → arquivo .dump de hoje
+sudo bash scripts/install-backup-cron.sh  # → /etc/cron.d/elvis-backup (03:00 UTC)
 ```
 
 **Riscos / rollback:**
 - Nunca commitar `.env.prod` ou chaves
 - Rollback: image tag anterior + `docker compose up -d`
-- Restaurar: `pg_restore -d elvis < backups/YYYYMMDD.dump`
+- Restaurar: `./scripts/restore.sh backups/elvis_YYYYMMDD_HHMMSS.dump` (ver `infra/OPERATIONS.md`)
 
 ---
 
@@ -464,3 +465,4 @@ pnpm lint && pnpm build
 | 2026-04-28 | Feat [COWORK] concluído: Adicionados comandos `/comandos` (lista) e `/<cmd> desc` (ajuda detalhada) com registro centralizado — **263 testes passando** ✅ |
 | 2026-05-15 | Reminders [COWORK] concluído: Implementação de lembretes automáticos na criação de tarefas, job de disparo e snooze (1h, 4h, amanhã) — **M12 completo** ✅ |
 | 2026-12-26 | M13 [TRAD] Segurança e escopo: só o dono comanda (fecha DM de estranho virando comando/confirmação), aviso de resposta de contato (#106 opção B), Caddy + API fora da internet, Outlook Mail e jobs proativos desligados por flag — **284 api + 29 worker + 12 shared + 18 baileys testes** ✅ |
+| 2026-12-26 | Fix [TRAD] backup: `backup.sh`/`restore.sh` não fazem mais `source` do `.env.prod` (quebrava em `IMPORTANT_KEYWORDS` com espaço); dump conferido antes de valer, retenção só após sucesso, `flock`; `install-backup-cron.sh` agenda 03:00 UTC com log e logrotate. Testado com Postgres 16 em Docker (backup, retenção, restauração, cron real) |
