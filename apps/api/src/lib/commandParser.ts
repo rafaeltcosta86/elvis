@@ -15,6 +15,7 @@ export type Intent =
   | 'DELETE_CONTACT'
   | 'LIST_COMMANDS'
   | 'DESCRIBE_COMMAND'
+  | 'COST'
   | 'UNKNOWN';
 
 export interface ParsedCommand {
@@ -42,6 +43,7 @@ export const COMMAND_REGISTRY = [
   { name: '/mais-proativo', desc: 'Aumenta a proatividade do Elvis' },
   { name: '/menos-proativo', desc: 'Diminui a proatividade do Elvis' },
   { name: '/corrigir', desc: 'Reseta suas preferências aprendidas' },
+  { name: '/custo', desc: 'Gasto do cérebro com Claude: hoje, no mês e % do teto' },
   { name: '/confirmar', desc: 'Confirma uma ação pendente', usage: '/confirmar <id>' },
   { name: '/cancelar', desc: 'Cancela uma ação pendente', usage: '/cancelar <id>' },
   { name: '/comandos', desc: 'Lista todos os comandos disponíveis' },
@@ -122,6 +124,11 @@ export function parseCommand(text: string): ParsedCommand {
   // /menos-proativo
   if (/^\/menos-proativo$/i.test(trimmed)) {
     return { intent: 'LESS_PROACTIVE' };
+  }
+
+  // /custo
+  if (/^\/custo$/i.test(trimmed)) {
+    return { intent: 'COST' };
   }
 
   // /corrigir

@@ -367,6 +367,19 @@ curl -X POST /webhook/nanoclaw -d '{"message":"/li oi"}'
 
 ---
 
+### M14 — Cérebro com Claude (2026-12-26) [TRAD] — issue #114
+
+**Epic: trocar o classificador de intenções por um laço com Claude e as ferramentas do Elvis**
+
+- [x] `lib/agentBrain.ts`: laço Messages API (Sonnet 5.6, fallback do servidor, esforço `low`), até 6 idas, histórico de 30 min no Redis
+- [x] `lib/agentTools.ts`: 16 ferramentas (leitura, escrita interna com audit_log, propostas que só criam `Communication` aguardando aprovação)
+- [x] `lib/approvalGate.ts` e `lib/calendarService.ts` extraídos de `webhook.ts` e `routes/calendar.ts` sem mudar comportamento
+- [x] Tabela `LlmUsage` + `lib/llmPricing.ts` + `/custo` + aviso de 80% do teto
+- [x] `ELVIS_BRAIN=legacy|agent`; sem chave ou com API fora, modo simples (Groq) com aviso
+- [ ] Deploy com `ELVIS_BRAIN=legacy` e migration; criar a chave com teto de US$50; trocar para `agent` e fazer o smoke test
+
+---
+
 ## Definições
 
 ### O que é "feito" (Definition of Done)
@@ -467,3 +480,4 @@ pnpm lint && pnpm build
 | 2026-12-26 | M13 [TRAD] Segurança e escopo: só o dono comanda (fecha DM de estranho virando comando/confirmação), aviso de resposta de contato (#106 opção B), Caddy + API fora da internet, Outlook Mail e jobs proativos desligados por flag — **284 api + 29 worker + 12 shared + 18 baileys testes** ✅ |
 | 2026-12-26 | Fix [TRAD] backup: `backup.sh`/`restore.sh` não fazem mais `source` do `.env.prod` (quebrava em `IMPORTANT_KEYWORDS` com espaço); dump conferido antes de valer, retenção só após sucesso, `flock`; `install-backup-cron.sh` agenda 03:00 UTC com log e logrotate. Testado com Postgres 16 em Docker (backup, retenção, restauração, cron real) |
 | 2026-12-26 | Chore processo: processo de desenvolvimento simplificado. Saem Jules, bot de auto-approve, automação do board (labels `stage:*`) e QA Agent; ficam issues como backlog, spec só para mudanças grandes, PR com `Closes #N`, testes + typecheck + Sentinel e merge com o ok do dono |
+| 2026-12-26 | M14 [TRAD] Cérebro com Claude (#114): laço próprio com Sonnet 5.6 e 16 ferramentas, propostas só pelo approval gate, custo em `LlmUsage` + `/custo` + aviso de 80%, modo simples (Groq) sem chave — **353 api + 29 worker + 12 shared + 20 baileys testes** ✅ |

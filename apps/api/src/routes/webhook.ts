@@ -32,10 +32,20 @@ import { transcribeAudio } from '../lib/whisperService';
 import multer from 'multer';
 import redis from '../lib/redis';
 import { sanitizeError } from '../lib/logger';
+import { runAgent, isAgentBrainEnabled } from '../lib/agentBrain';
+import { formatCostReport } from '../lib/llmUsage';
+import {
+  savePending,
+  getPending,
+  clearPending,
+  draftPreview,
+  eventPreview,
+  deleteContactPreview,
+  resolveMessageContact,
+} from '../lib/approvalGate';
 
 const router = Router();
 const TIMEZONE = 'America/Sao_Paulo';
-const PENDING_TTL = 600; // 10 minutos
 
 const DAY_MAP: Record<string, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   domingo: 0,
@@ -53,22 +63,6 @@ const DAY_MAP: Record<string, 0 | 1 | 2 | 3 | 4 | 5 | 6> = {
   friday: 5,
   saturday: 6,
 };
-
-async function savePending(senderId: string, commId: string): Promise<void> {
-  await redis.set(`pending:${senderId}`, commId, 'EX', PENDING_TTL);
-}
-
-async function getPending(senderId: string): Promise<string | null> {
-  return redis.get(`pending:${senderId}`);
-}
-
-async function clearPending(senderId: string): Promise<void> {
-  await redis.del(`pending:${senderId}`);
-}
-
-function draftPreview(contactName: string, message: string): string {
-  return `📋 Vou mandar para *${contactName}*:\n"${message}"\n\n1️⃣ Confirmar  |  2️⃣ Cancelar`;
-}
 
 // Resolve relative date strings (e.g. "quinta", "amanhã", "YYYY-MM-DD") to ISO date
 function resolveDate(dateStr: string): string {
@@ -101,37 +95,9 @@ function buildEventStartISO(dateStr: string, timeStr: string): string {
   return format(dt, "yyyy-MM-dd'T'HH:mm:ss");
 }
 
-function eventPreview(title: string, startISO: string, durationMin: number): string {
-  const [datePart, timePart] = startISO.split('T');
-  const time = (timePart ?? '').substring(0, 5);
-  return `📅 Vou marcar:\n*${title}*\n${datePart} às ${time} (${durationMin}min)\n\n1️⃣ Confirmar  |  2️⃣ Cancelar`;
-}
-
-function deleteContactPreview(name: string, alias: string, phone: string): string {
-  return `🗑️ Confirmar deleção?\n\nNome: ${name}\nAlias: ${alias}\nTelefone: ${phone}\n\n1️⃣ Confirmar  |  2️⃣ Cancelar`;
-}
-
-// Parse WHATSAPP_CONTACTS=nome:numero,nome2:numero2
-function parseContacts(raw: string): Array<{ name: string; phone: string }> {
-  return raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-    .map((entry) => {
-      const [name, phone] = entry.split(':');
-      return { name: (name ?? '').trim(), phone: (phone ?? '').trim() };
-    })
-    .filter((c) => c.name && c.phone);
-}
-
 // Helper para centralizar lógica de envio de mensagem (dry-run/draft)
 async function processSendMessage(sender_id: string, contactIdentifier: string, message: string, auditAction = 'whatsapp.draft') {
-  const dbContact = (await findByName(contactIdentifier)) || (await findByAlias(contactIdentifier));
-  const envContacts = parseContacts(process.env.WHATSAPP_CONTACTS ?? '');
-  const envContact = envContacts.find(
-    (c) => c.name.toLowerCase() === contactIdentifier.toLowerCase()
-  );
-  const contact = dbContact ?? (envContact ? { name: envContact.name, phone: envContact.phone } : null);
+  const contact = await resolveMessageContact(contactIdentifier);
 
   if (!contact) {
     return `❌ "${contactIdentifier}" não encontrado. Cadastre com /criar-contato ou adicione em WHATSAPP_CONTACTS=nome:numero`;
@@ -179,6 +145,18 @@ function validateToken(authHeader: string | undefined, secret: string): boolean 
   }
 
   return crypto.timingSafeEqual(tokenBuffer, secretBuffer);
+}
+
+const AGENT_FALLBACK_NOTICE = '⚠️ Cérebro novo indisponível agora; usei o modo simples.';
+
+// Cérebro com Claude (ELVIS_BRAIN=agent). null = indisponível: segue o modo simples (Groq).
+async function tryAgent(sender_id: string, text: string): Promise<string | null> {
+  try {
+    return await runAgent(sender_id, text);
+  } catch (err) {
+    console.error('[Webhook] cérebro novo indisponível, usando modo simples:', sanitizeError(err));
+    return null;
+  }
 }
 
 // Core handler — shared by all webhook providers
@@ -230,6 +208,7 @@ async function handleIncomingWhatsApp(
 
   const { intent, args } = parseCommand(message_text);
   let responseText = '';
+  let usedFallback = false;
 
   switch (intent) {
       case 'LIST_COMMANDS': {
@@ -408,6 +387,15 @@ async function handleIncomingWhatsApp(
             break;
           }
 
+          if (isAgentBrainEnabled()) {
+            const agentReply = await tryAgent(sender_id, message_text);
+            if (agentReply !== null) {
+              responseText = agentReply;
+              break;
+            }
+            usedFallback = true;
+          }
+
           // Alias not registered — fallback to task creation
           const newTask = await prisma.task.create({
             data: { title: message_text, category: 'outros' },
@@ -443,6 +431,11 @@ async function handleIncomingWhatsApp(
         break;
       }
 
+
+      case 'COST': {
+        responseText = await formatCostReport();
+        break;
+      }
 
       case 'CONFIRM': {
         const commId = args?.communication_id ?? await getPending(sender_id);
@@ -575,6 +568,15 @@ async function handleIncomingWhatsApp(
       }
 
       case 'UNKNOWN': {
+        if (isAgentBrainEnabled()) {
+          const agentReply = await tryAgent(sender_id, args?.rawText ?? '');
+          if (agentReply !== null) {
+            responseText = agentReply;
+            break;
+          }
+          usedFallback = true;
+        }
+
         // Try LLM classification for any unknown command or plain text
         const classification = await classifyIntent(args?.rawText ?? '');
 
@@ -750,6 +752,10 @@ async function handleIncomingWhatsApp(
       }
     }
 
+  if (usedFallback) {
+    responseText = `${responseText}\n\n${AGENT_FALLBACK_NOTICE}`;
+  }
+
   return responseText;
 }
 
@@ -839,6 +845,11 @@ router.post('/webhook/baileys-audio', upload.single('audio'), async (req, res) =
         await savePending(sender_id, comm.id);
         await sendWhatsApp(sender_id, responseText);
       }
+    } else if (isAgentBrainEnabled()) {
+      // Cérebro com Claude: a transcrição vai direto, sem normalizeAudioCommand
+      // (a perspectiva da mensagem é tratada pelo próprio laço).
+      const result = await handleIncomingWhatsApp(sender_id, text);
+      await sendWhatsApp(sender_id, `🎙️ Entendi: "${text}"\n\n${result}`);
     } else {
       // Passo 1: normalizar com OWNER_NAME global para detectar o contato
       const normalized = await normalizeAudioCommand(text);

@@ -53,13 +53,44 @@ prisma/            ← schema.prisma + migrations
 
 ---
 
-## NLU / Parsing de comandos (M5)
+## NLU — cérebro com Claude (M14, issue #114, [TRAD] 2026-12-26)
 
-- **Escolha: Regex + parsing estruturado (MVP simples)**
-- Comandos fixos: `/hoje`, `/done <id>`, `/adiar <id> <data>`, `/semana`, `/email`
-- Texto livre → regex de captura de tarefa + fallback para "não entendi"
-- Motivo: zero custo, zero latência extra, suficiente para o conjunto de comandos do MVP
-- Revisitar para LLM apenas se o volume de intenções ambíguas justificar o custo
+Substitui o desenho do M5 (regex + Groq com uma intenção por mensagem).
+
+- **Comandos fixos continuam determinísticos e sem modelo:** `parseCommand` (regex), confirmação
+  `1`/`2`/`/confirmar`/`/cancelar`, snooze `1`/`2`/`3`, `/atalho <msg>` com atalho cadastrado e `/custo`.
+- **Texto livre** (`UNKNOWN` ou `/atalho` desconhecido) com `ELVIS_BRAIN=agent` vai para
+  `lib/agentBrain.ts`: laço próprio sobre a Messages API (`@anthropic-ai/sdk`), modelo
+  `claude-sonnet-5-6`, até 6 idas ao modelo por mensagem. Com `ELVIS_BRAIN=legacy` (padrão) segue o
+  fluxo do Groq (`classifyIntent`).
+- **Por que laço próprio:** a aprovação humana e o audit log ficam no nosso código; nenhuma ferramenta de
+  terminal, arquivo ou web entra no processo (Agent SDK e Managed Agents descartados, ver issue #114).
+- **Ferramentas (`lib/agentTools.ts`)** só embrulham funções que já existiam: leitura (tarefas, resumo do
+  dia, agenda Outlook via `lib/calendarService.ts`, Gmail, contatos), escrita interna (tarefas, contatos;
+  executam direto e gravam `audit_log` com `actor: 'elvis-agent'`) e **proposta** (`propor_mensagem_whatsapp`,
+  `propor_evento_agenda`, `propor_apagar_contato`). Proposta só cria `Communication` `AWAITING_APPROVAL` +
+  `pending:<dono>` (`lib/approvalGate.ts`); o envio continua exclusivo do `CONFIRM`. Não existe ferramenta que
+  confirme, cancele, envie ou apague. Uma proposta por mensagem. A prévia `1️⃣ Confirmar | 2️⃣ Cancelar` é montada
+  pelo código a partir do registro salvo e anexada ao fim da resposta.
+- **Chamada:** `client.beta.messages.create` com `betas: ['server-side-fallback-2026-07-01']` e
+  `fallbacks: 'default'` (recusa da checagem de segurança tenta de novo no Sonnet 5.5/5). Pensamento sempre
+  ligado no Sonnet 5.6 (nada de `thinking`, `temperature` ou `tool_choice` forçado); esforço por
+  `output_config.effort` (`LLM_EFFORT`, padrão `low`). Ferramentas `strict: true` e argumentos validados de
+  novo com zod. Ferramentas só rodam com `stop_reason === 'tool_use'`; `refusal`, `max_tokens` e
+  `schema_enforcement_failed` descartam a resposta e avisam o dono.
+- **Cache de prompt:** system prompt e lista de ferramentas fixos (sem data, hora ou ids), com
+  `cache_control`; a data e a hora vão no começo da mensagem do dono.
+- **Contexto:** histórico em `llm:conv:<dono>` no Redis, expira após 30 min sem mensagem. Só acrescenta
+  (`response.content` inteiro, sem edição); para encurtar, abre conversa nova.
+- **Custo:** cada resposta grava uma linha em `LlmUsage` com tokens e `cost_usd` (preços em
+  `lib/llmPricing.ts`). `/custo` mostra hoje, mês, conversas e % do teto (`LLM_MONTHLY_BUDGET_USD`, padrão 50);
+  um aviso por mês no WhatsApp ao passar de 80%, fora do horário de silêncio. O teto real é o limite de gasto
+  do workspace no Console da Anthropic.
+- **Modo simples:** sem `ANTHROPIC_API_KEY`, ou com erro da API antes de qualquer ação, o Groq responde e a
+  mensagem ganha "⚠️ Cérebro novo indisponível agora; usei o modo simples.". O código do Groq fica até o
+  cérebro novo estabilizar (remoção em issue própria).
+- **Áudio do dono** com `ELVIS_BRAIN=agent` vai transcrito direto, sem `normalizeAudioCommand`; áudio
+  encaminhado continua em `suggestAction`.
 
 ---
 
