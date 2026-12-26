@@ -1,4 +1,4 @@
-import { createWhatsAppService } from '@elvis/shared';
+import { createWhatsAppService, type SendResult } from '@elvis/shared';
 import prisma from './prisma';
 
 const _service = createWhatsAppService(undefined, async (phone) => {
@@ -6,6 +6,7 @@ const _service = createWhatsAppService(undefined, async (phone) => {
   return !!contact;
 });
 
-export async function sendWhatsApp(to: string, text: string): Promise<void> {
-  await _service.send(to, text);
+/** Nunca lança. Quem precisa saber se a mensagem saiu (CONFIRM) lê o resultado. */
+export async function sendWhatsApp(to: string, text: string): Promise<SendResult> {
+  return _service.send(to, text);
 }

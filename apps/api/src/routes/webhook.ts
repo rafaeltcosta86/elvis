@@ -148,6 +148,33 @@ function validateToken(authHeader: string | undefined, secret: string): boolean 
   return crypto.timingSafeEqual(tokenBuffer, secretBuffer);
 }
 
+const SEND_FAILURE_TEXT: Record<'blocked' | 'rate_limited' | 'failed', string> = {
+  blocked: 'o número não está liberado para envio (allowlist)',
+  rate_limited: 'atingi o limite de envios a terceiros (WHATSAPP_RATE_LIMIT_HOUR / WHATSAPP_RATE_LIMIT_DAY)',
+  failed: 'o WhatsApp do Elvis recusou ou está desconectado',
+};
+
+/** Passa AWAITING_APPROVAL → SENT de forma atômica. false = outro "1" já levou. */
+async function claimCommunication(id: string): Promise<boolean> {
+  const { count } = await prisma.communication.updateMany({
+    where: { id, status: 'AWAITING_APPROVAL' },
+    data: { status: 'SENT', approved_at: new Date() },
+  });
+  return count === 1;
+}
+
+/**
+ * Desfaz a trava quando a ação com certeza não aconteceu e torna esta proposta a pendente,
+ * para o "1"/"2" oferecido na resposta valer para ela (e não para outra proposta mais nova).
+ */
+async function releaseCommunication(id: string, senderId: string): Promise<void> {
+  await prisma.communication.updateMany({
+    where: { id, status: 'SENT' },
+    data: { status: 'AWAITING_APPROVAL', approved_at: null },
+  });
+  await savePending(senderId, id);
+}
+
 const AGENT_FALLBACK_NOTICE = '⚠️ Cérebro novo indisponível agora; usei o modo simples.';
 
 // Cérebro com Claude (ELVIS_BRAIN=agent). null = indisponível: segue o modo simples (Groq).
@@ -462,16 +489,37 @@ async function handleIncomingWhatsApp(
           break;
         }
 
+        // Trava atômica no banco: só um "1" executa, mesmo com dois "1" quase juntos ou a
+        // mesma mensagem reentregue depois de um restart. Sobrevive a restart porque é o status.
+        if (!(await claimCommunication(comm.id))) {
+          responseText = `⚠️ Esta solicitação já foi processada (confirmada).`;
+          break;
+        }
+
         if (confirmMeta?.kind === 'CREATE_EVENT') {
           // Create calendar event via internal API call
           const { title, start, duration_min } = confirmMeta as { title: string; start: string; duration_min: number };
-          const calendarRes = await fetch(`http://localhost:${process.env.PORT ?? 3000}/calendar/events`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.WEBHOOK_SECRET ?? ''}` },
-            body: JSON.stringify({ title, start, duration_min, dry_run: false }),
-          });
-          const calendarData = await calendarRes.json() as { event?: { subject?: string; start?: { dateTime?: string } }; error?: string };
-          await prisma.communication.update({ where: { id: comm.id }, data: { status: 'SENT', approved_at: new Date() } });
+          let calendarError: string | null = null;
+          try {
+            const calendarRes = await fetch(`http://localhost:${process.env.PORT ?? 3000}/calendar/events`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.WEBHOOK_SECRET ?? ''}` },
+              body: JSON.stringify({ title, start, duration_min, dry_run: false }),
+            });
+            const calendarData = await calendarRes.json() as { event?: { subject?: string; start?: { dateTime?: string } }; error?: string };
+            if (calendarData.error) calendarError = calendarData.error;
+            else if (!calendarRes.ok) calendarError = `HTTP ${calendarRes.status}`;
+          } catch (err) {
+            calendarError = err instanceof Error ? err.message : String(err);
+          }
+          if (calendarError) {
+            // O evento não foi criado: devolve a proposta para o dono poder tentar de novo.
+            await releaseCommunication(comm.id, sender_id);
+            responseText =
+              `❌ Entendi: criar o evento *${title}*.\n\nNão consegui criar (${calendarError}); nada foi marcado na agenda.\n\n` +
+              `👉 Próximo passo: responda 1 para tentar de novo ou 2 para cancelar.`;
+            break;
+          }
           await clearPending(sender_id);
           await prisma.auditLog.create({
             data: {
@@ -482,21 +530,22 @@ async function handleIncomingWhatsApp(
               summary: `Evento criado: ${title} em ${start}`,
             },
           });
-          if (calendarData.error) {
-            responseText = `❌ Erro ao criar evento: ${calendarData.error}`;
-          } else {
-            responseText = `✅ Evento criado!\n*${title}*\n${start.replace('T', ' às ').substring(0, 16)}`;
-          }
+          responseText = `✅ Evento criado!\n*${title}*\n${start.replace('T', ' às ').substring(0, 16)}`;
           break;
         }
 
         if (confirmMeta?.kind === 'DELETE_CONTACT') {
           const { contactId, contactName } = confirmMeta as { contactId: string; contactName: string };
-          await deleteContact(contactId);
-          await prisma.communication.update({
-            where: { id: comm.id },
-            data: { status: 'SENT', approved_at: new Date() },
-          });
+          try {
+            await deleteContact(contactId);
+          } catch (err) {
+            await releaseCommunication(comm.id, sender_id);
+            console.error('[Webhook] falha ao apagar contato:', sanitizeError(err));
+            responseText =
+              `❌ Entendi: apagar o contato ${contactName}.\n\nNão consegui apagar; o contato continua cadastrado.\n\n` +
+              `👉 Próximo passo: responda 1 para tentar de novo ou 2 para cancelar.`;
+            break;
+          }
           await clearPending(sender_id);
           await prisma.auditLog.create({
             data: {
@@ -511,23 +560,59 @@ async function handleIncomingWhatsApp(
           break;
         }
 
-        await sendWhatsApp(comm.to!, comm.body!);
-        await prisma.communication.update({
-          where: { id: comm.id },
-          data: { status: 'SENT', approved_at: new Date() },
-        });
-        await clearPending(sender_id);
+        const meta = comm.metadata as Record<string, string>;
+        const recipient = meta?.contactName ?? comm.to;
+        const result = await sendWhatsApp(comm.to!, comm.body!);
+
+        if (result.ok) {
+          await clearPending(sender_id);
+          await prisma.auditLog.create({
+            data: {
+              actor: 'user',
+              action: 'whatsapp.sent',
+              entity_type: 'Communication',
+              entity_id: comm.id,
+              summary: `WhatsApp enviado para ${comm.to}`,
+            },
+          });
+          responseText = `✉️ Enviado para ${recipient}.`;
+          break;
+        }
+
+        if (result.reason === 'unknown') {
+          // O pedido saiu, mas a resposta não voltou: a mensagem pode ter sido entregue.
+          // Fica como SENT para um novo "1" não mandar de novo; o dono confere no aparelho.
+          await clearPending(sender_id);
+          await prisma.auditLog.create({
+            data: {
+              actor: 'user',
+              action: 'whatsapp.send_unknown',
+              entity_type: 'Communication',
+              entity_id: comm.id,
+              summary: `WhatsApp para ${comm.to} sem confirmação (${result.detail ?? 'sem detalhe'})`,
+            },
+          });
+          responseText =
+            `⚠️ Entendi: enviar a mensagem para ${recipient}.\n\n` +
+            `Pedi o envio, mas o WhatsApp do Elvis não respondeu a tempo, então não sei se ela saiu. Não vou reenviar sozinho.\n\n` +
+            `👉 Próximo passo: confira no WhatsApp do Elvis. Se não saiu, peça a mensagem de novo.`;
+          break;
+        }
+
+        // Com certeza não saiu: devolve a proposta para AWAITING_APPROVAL e a deixa como a pendente.
+        await releaseCommunication(comm.id, sender_id);
         await prisma.auditLog.create({
           data: {
             actor: 'user',
-            action: 'whatsapp.sent',
+            action: 'whatsapp.send_failed',
             entity_type: 'Communication',
             entity_id: comm.id,
-            summary: `WhatsApp enviado para ${comm.to}`,
+            summary: `WhatsApp para ${comm.to} não enviado (${result.reason}: ${result.detail ?? 'sem detalhe'})`,
           },
         });
-        const meta = comm.metadata as Record<string, string>;
-        responseText = `✉️ Enviado para ${meta?.contactName ?? comm.to}.`;
+        responseText =
+          `❌ Entendi: enviar a mensagem para ${recipient}.\n\nNão enviei: ${SEND_FAILURE_TEXT[result.reason]}.\n\n` +
+          `👉 Próximo passo: responda 1 para tentar de novo ou 2 para cancelar.`;
         break;
       }
 
