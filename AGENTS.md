@@ -1,6 +1,6 @@
 # Elvis — Instruções para Agentes de IA
 
-Este arquivo fornece contexto obrigatório para agentes de IA externos (Jules, Codex, etc.)
+Este arquivo fornece contexto obrigatório para agentes de IA (Claude Code, Codex, etc.)
 que trabalham neste repositório. Leia antes de qualquer mudança.
 
 ## Visão Geral do Projeto
@@ -34,24 +34,18 @@ Sempre partir do HEAD atual de `main`. Nunca trabalhar sobre um snapshot desatua
 4. **Contrato Ternário WhatsApp** — respostas ao usuário via WhatsApp obrigatoriamente com
    3 componentes: (1) o que foi entendido, (2) o que foi feito, (3) próximo passo.
 
-## PDLC — Transição de stages upstream
+## Processo de desenvolvimento
 
-O agente upstream (Claude Code) sinaliza a progressão de um card adicionando uma label à issue:
+1. **Issues são o backlog.** Toda mudança parte de uma issue (ou de um pedido explícito do PM).
+2. **Especificação só para mudanças grandes ou arriscadas** — schema, segurança, nova
+   capacidade ou integração externa. A spec fica no corpo da issue e o PM aprova antes do código.
+   Mudanças pequenas vão direto para a implementação.
+3. **Branch + PR** a partir do HEAD de `main`, com `Closes #N` no corpo do PR.
+4. **Checks verdes:** testes, typecheck e Sentinel (invariantes) precisam passar.
+5. **Merge só com o ok do PM** (Rafael). Nenhum agente faz merge sem esse ok explícito.
 
-| Stage | Label | Quando adicionar |
-|---|---|---|
-| Exploração | `stage:exploracao` | Ao iniciar a análise de código/contexto |
-| Brainstorming | `stage:brainstorming` | Ao apresentar abordagens ao PM |
-| Detalhar Solução | `stage:detalhando` | Após aprovação do brainstorm (Gate 1) |
-| Aprovação | `stage:aprovacao` | Quando a spec está pronta para revisão |
-
-```bash
-# Exemplo — mover card da issue #35 para Exploração
-gh issue edit 35 --repo rafaeltcosta86/elvis --add-label "stage:exploracao"
-```
-
-O workflow `project-automation.yml` detecta a label e move o card no board automaticamente.
-Remova labels `stage:*` anteriores ao adicionar a nova (uma label por vez é suficiente).
+Não há labels de etapa (`stage:*`, `spec:aprovado`) nem automação de board: não é preciso
+adicioná-las nem mover cards.
 
 ## Workflow obrigatório para correção de violações
 
@@ -60,7 +54,7 @@ Remova labels `stage:*` anteriores ao adicionar a nova (uma label por vez é suf
 3. Ler os arquivos apontados na análise do Sentinel
 4. Implementar a **correção mínima** — não refatorar código não relacionado à violação
 5. Rodar os testes: `pnpm --filter api exec vitest run`
-6. Criar PR com `Closes #N` no corpo — o board PDLC move o card automaticamente
+6. Criar PR com `Closes #N` no corpo e aguardar o ok do PM para o merge
 
 ## O que NÃO fazer
 
