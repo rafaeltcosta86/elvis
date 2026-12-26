@@ -70,6 +70,7 @@ import { getEmailSummary } from '../../lib/emailService';
 import { getToken } from '../../lib/oauthService';
 import { sendWhatsApp } from '../../lib/nanoclawClient';
 import prisma from '../../lib/prisma';
+import redis from '../../lib/redis';
 import {
   findByAlias,
   findByName,
@@ -477,6 +478,17 @@ describe('Webhook — CONFIRM intent', () => {
     expect(prisma.auditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ action: 'whatsapp.send_failed' }) })
     );
+  });
+
+  it('after a failed send of a proposal confirmed by id, the offered "1" points to that proposal', async () => {
+    (prisma.communication.findUnique as any).mockResolvedValue(PENDING_COMM);
+    (sendWhatsApp as any).mockImplementation(async (to: string) =>
+      to === '5511988880000' ? { ok: false, reason: 'failed', detail: 'HTTP 503' } : { ok: true }
+    );
+
+    await webhookPost('/confirmar comm-uuid-001');
+
+    expect(redis.set).toHaveBeenCalledWith('pending:551199999999', 'comm-uuid-001', 'EX', expect.any(Number));
   });
 
   it('when the outcome is unknown (timeout), says it may have gone out and does not release for a resend', async () => {

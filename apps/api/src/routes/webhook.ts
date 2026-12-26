@@ -163,12 +163,16 @@ async function claimCommunication(id: string): Promise<boolean> {
   return count === 1;
 }
 
-/** Desfaz a trava quando a ação com certeza não aconteceu, para o dono poder tentar de novo. */
-async function releaseCommunication(id: string): Promise<void> {
+/**
+ * Desfaz a trava quando a ação com certeza não aconteceu e torna esta proposta a pendente,
+ * para o "1"/"2" oferecido na resposta valer para ela (e não para outra proposta mais nova).
+ */
+async function releaseCommunication(id: string, senderId: string): Promise<void> {
   await prisma.communication.updateMany({
     where: { id, status: 'SENT' },
     data: { status: 'AWAITING_APPROVAL', approved_at: null },
   });
+  await savePending(senderId, id);
 }
 
 const AGENT_FALLBACK_NOTICE = '⚠️ Cérebro novo indisponível agora; usei o modo simples.';
@@ -510,7 +514,7 @@ async function handleIncomingWhatsApp(
           }
           if (calendarError) {
             // O evento não foi criado: devolve a proposta para o dono poder tentar de novo.
-            await releaseCommunication(comm.id);
+            await releaseCommunication(comm.id, sender_id);
             responseText =
               `❌ Entendi: criar o evento *${title}*.\n\nNão consegui criar (${calendarError}); nada foi marcado na agenda.\n\n` +
               `👉 Próximo passo: responda 1 para tentar de novo ou 2 para cancelar.`;
@@ -535,7 +539,7 @@ async function handleIncomingWhatsApp(
           try {
             await deleteContact(contactId);
           } catch (err) {
-            await releaseCommunication(comm.id);
+            await releaseCommunication(comm.id, sender_id);
             console.error('[Webhook] falha ao apagar contato:', sanitizeError(err));
             responseText =
               `❌ Entendi: apagar o contato ${contactName}.\n\nNão consegui apagar; o contato continua cadastrado.\n\n` +
@@ -595,8 +599,8 @@ async function handleIncomingWhatsApp(
           break;
         }
 
-        // Com certeza não saiu: devolve a proposta para AWAITING_APPROVAL e mantém o pending.
-        await releaseCommunication(comm.id);
+        // Com certeza não saiu: devolve a proposta para AWAITING_APPROVAL e a deixa como a pendente.
+        await releaseCommunication(comm.id, sender_id);
         await prisma.auditLog.create({
           data: {
             actor: 'user',
