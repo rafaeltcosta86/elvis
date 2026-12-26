@@ -38,7 +38,8 @@ import prisma from '../prisma';
 import { findByName } from '../contactService';
 import { sendWhatsApp } from '../nanoclawClient';
 import { recordUsage, maybeWarnBudget } from '../llmUsage';
-import { runAgent, setAnthropicClientFactory, AgentUnavailableError, MAX_ITERATIONS } from '../agentBrain';
+import Anthropic from '@anthropic-ai/sdk';
+import { runAgent, setAnthropicClientFactory, AgentUnavailableError, MAX_ITERATIONS, describeAnthropicError } from '../agentBrain';
 
 const OWNER = '551199999999';
 const NOW = new Date('2026-12-26T15:00:00Z');
@@ -99,6 +100,22 @@ describe('runAgent — laço', () => {
     expect(toolResults.content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_1', is_error: false });
     expect(recordUsage).toHaveBeenCalledTimes(2);
     expect(maybeWarnBudget).toHaveBeenCalledWith(OWNER, NOW);
+  });
+
+  it('resposta com bloco thinking antes do tool_use: roda a ferramenta e devolve o bloco intacto na ida seguinte', async () => {
+    (prisma.task.findMany as any).mockResolvedValue([]);
+    const thinking = { type: 'thinking', thinking: '', signature: 'sig-xyz' };
+    const firstContent = [thinking, toolUse('toolu_t', 'listar_tarefas', {})];
+    create
+      .mockResolvedValueOnce(response('tool_use', firstContent))
+      .mockResolvedValueOnce(response('end_turn', [{ type: 'thinking', thinking: '', signature: 'sig-2' }, text('Você não tem tarefas.')]));
+
+    const reply = await runAgent(OWNER, 'o que tenho pra fazer?', NOW);
+
+    expect(reply).toBe('Você não tem tarefas.');
+    const second = requests()[1];
+    expect(second.messages[1]).toEqual({ role: 'assistant', content: firstContent });
+    expect(second.messages[2].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_t' });
   });
 
   it('parâmetros da chamada: Sonnet 5.6, fallback do servidor, esforço low, sem thinking, temperature nem tool_choice', async () => {
@@ -238,5 +255,62 @@ describe('runAgent — conversa e cache', () => {
     expect(JSON.stringify(b.tools)).toBe(JSON.stringify(a.tools));
     expect(a.system[0].cache_control).toEqual({ type: 'ephemeral' });
     expect(JSON.stringify(a.system)).not.toMatch(/\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}/);
+  });
+});
+
+describe('log do erro da API', () => {
+  const apiError = () =>
+    Anthropic.APIError.generate(
+      400,
+      { type: 'error', error: { type: 'invalid_request_error', message: 'tools.0.input_schema: bad schema' } },
+      undefined,
+      new Headers({ 'request-id': 'req_123' })
+    );
+
+  it('resume status, tipo, mensagem e id da requisição', () => {
+    expect(describeAnthropicError(apiError())).toMatchObject({
+      status: 400,
+      type: 'invalid_request_error',
+      message: 'tools.0.input_schema: bad schema',
+      request_id: 'req_123',
+    });
+  });
+
+  it('erro de conexão traz a causa (ex.: DNS) sem status', () => {
+    const err = new Anthropic.APIConnectionError({
+      cause: Object.assign(new Error('getaddrinfo ENOTFOUND api.anthropic.com'), { code: 'ENOTFOUND' }),
+    });
+    expect(describeAnthropicError(err)).toMatchObject({ status: null, cause: 'ENOTFOUND' });
+  });
+
+  it('nunca deixa uma chave aparecer no resumo', () => {
+    const err = Anthropic.APIError.generate(
+      401,
+      { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key sk-ant-api03-abcDEF_123' } },
+      undefined,
+      new Headers()
+    );
+    expect(JSON.stringify(describeAnthropicError(err))).not.toContain('sk-ant-api03');
+  });
+
+  it('runAgent registra o motivo no log e no erro, sem a chave', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    create.mockRejectedValueOnce(apiError());
+
+    const promise = runAgent(OWNER, 'oi', NOW);
+    await expect(promise).rejects.toBeInstanceOf(AgentUnavailableError);
+    await expect(runAgent(OWNER, 'oi', NOW).catch((e) => e.message)).resolves.toBeDefined();
+
+    const logged = spy.mock.calls.map((c) => c.join(' ')).join('\n');
+    expect(logged).toContain('"status":400');
+    expect(logged).toContain('invalid_request_error');
+    expect(logged).not.toContain('sk-test-nao-real');
+    spy.mockRestore();
+  });
+
+  it('a mensagem do AgentUnavailableError traz status e tipo', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    create.mockRejectedValueOnce(apiError());
+    await expect(runAgent(OWNER, 'oi', NOW)).rejects.toThrow('chamada à API da Anthropic falhou (400 invalid_request_error)');
   });
 });

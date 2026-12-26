@@ -69,6 +69,23 @@ describe('definição das ferramentas', () => {
     expect(destructive.every((n) => n.startsWith('propor_'))).toBe(true);
   });
 
+  it('nenhum campo combina "type" em lista com enum ou const (o Sonnet 5.6 devolve 400)', () => {
+    for (const t of AGENT_TOOLS) {
+      const props = ((t.input_schema as any).properties ?? {}) as Record<string, any>;
+      for (const [name, prop] of Object.entries(props)) {
+        if (Array.isArray(prop.type)) {
+          expect({ tool: t.name, field: name, enum: prop.enum, const: prop.const }).toEqual({
+            tool: t.name,
+            field: name,
+            enum: undefined,
+            const: undefined,
+          });
+        }
+        expect(prop).not.toHaveProperty('nullable');
+      }
+    }
+  });
+
   it('todas são strict, com additionalProperties false e todos os campos obrigatórios', () => {
     for (const t of AGENT_TOOLS) {
       expect(t.strict).toBe(true);

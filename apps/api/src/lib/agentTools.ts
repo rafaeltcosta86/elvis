@@ -86,9 +86,9 @@ export const AGENT_TOOLS: Anthropic.Beta.BetaTool[] = [
     {
       titulo: str('Título curto da tarefa, nas palavras do dono.'),
       descricao: nullableStr('Detalhes, ou null.'),
+      // Sonnet 5.6 recusa (400) "type" em lista junto com "enum": para enum que aceita null, use anyOf.
       prioridade: {
-        type: ['string', 'null'],
-        enum: ['LOW', 'MEDIUM', 'HIGH', 'URGENT', null],
+        anyOf: [{ type: 'string', enum: ['LOW', 'MEDIUM', 'HIGH', 'URGENT'] }, { type: 'null' }],
         description: 'Prioridade, ou null para MEDIUM.',
       },
       prazo: nullableStr('Data de entrega YYYY-MM-DD (São Paulo), ou null.'),

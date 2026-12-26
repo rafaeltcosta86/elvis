@@ -32,6 +32,32 @@ export class AgentUnavailableError extends Error {
   }
 }
 
+/** Nunca deixa uma chave da Anthropic ir para o log, mesmo que apareça numa mensagem. */
+function redactKeys(text: string): string {
+  return text.replace(/sk-ant-[A-Za-z0-9_-]+/g, '[chave omitida]');
+}
+
+/**
+ * Resumo do erro da API para o log: status HTTP, tipo, código e mensagem da API,
+ * id da requisição. Nunca inclui a chave nem os cabeçalhos.
+ */
+export function describeAnthropicError(err: unknown): Record<string, unknown> {
+  if (err instanceof Anthropic.APIError) {
+    const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+    return {
+      kind: err.constructor.name,
+      status: err.status ?? null,
+      type: err.type ?? null,
+      error_code: err.errorCode ?? null,
+      message: redactKeys(err.apiMessage ?? err.message),
+      request_id: err.requestID ?? null,
+      ...(err.status === undefined && cause ? { cause: redactKeys(String(cause.code ?? cause.message ?? '')) } : {}),
+    };
+  }
+  const e = err as { name?: string; message?: string } | null;
+  return { kind: e?.name ?? typeof err, message: redactKeys(String(e?.message ?? err)) };
+}
+
 type MessagesClient = Pick<Anthropic, 'beta'>;
 let clientFactory: (apiKey: string) => MessagesClient = (apiKey) =>
   new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000 });
@@ -190,11 +216,13 @@ export async function runAgent(senderId: string, text: string, now: Date = new D
           messages: [...conv.messages, ...turn],
         });
       } catch (err) {
+        const details = describeAnthropicError(err);
+        console.error('[agentBrain] chamada à API da Anthropic falhou:', JSON.stringify(details));
         if (!wroteSomething && !ctx.proposal) {
           commitTurn = false;
-          throw new AgentUnavailableError('chamada à API da Anthropic falhou', err);
+          const reason = [details.status, details.type ?? details.kind].filter((v) => v !== null && v !== undefined).join(' ');
+          throw new AgentUnavailableError(`chamada à API da Anthropic falhou (${reason})`, err);
         }
-        console.error('[agentBrain] API falhou no meio da resposta:', sanitizeError(err));
         reply = MSG.interrupted;
         break;
       }
