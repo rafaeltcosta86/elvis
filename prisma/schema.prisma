@@ -154,3 +154,20 @@ model AuditLog {
   @@index([ts])
   @@index([entity_type, entity_id])
 }
+
+// Custo de cada resposta do cérebro com Claude (issue #114). Uma linha por ida ao modelo.
+model LlmUsage {
+  id                          String   @id @default(uuid())
+  created_at                  DateTime @default(now())
+  conversation_id             String
+  model                       String
+  input_tokens                Int
+  output_tokens               Int
+  cache_creation_input_tokens Int      @default(0)
+  cache_read_input_tokens     Int      @default(0)
+  stop_reason                 String?
+  cost_usd                    Decimal  @db.Decimal(12, 6)
+
+  @@index([created_at])
+  @@index([conversation_id])
+}

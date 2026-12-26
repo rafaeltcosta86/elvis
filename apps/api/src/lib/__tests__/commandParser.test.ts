@@ -168,4 +168,15 @@ describe('parseCommand', () => {
       expect(parseCommand('marca reunião').intent).toBe('UNKNOWN');
     });
   });
+
+  describe('/custo', () => {
+    it('reconhece /custo (maiúsculas ou minúsculas) como COST', () => {
+      expect(parseCommand('/custo')).toEqual({ intent: 'COST' });
+      expect(parseCommand('/CUSTO').intent).toBe('COST');
+    });
+
+    it('/custo desc descreve o comando', () => {
+      expect(parseCommand('/custo desc')).toEqual({ intent: 'DESCRIBE_COMMAND', args: { commandName: '/custo' } });
+    });
+  });
 });
