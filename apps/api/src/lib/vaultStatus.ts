@@ -76,7 +76,13 @@ export async function formatVaultStatus(): Promise<string> {
   }
 
   if (!s.mirror) {
-    lines.push('🔁 Espelho: ainda não rodou.');
+    if (!process.env.VAULT_MIRROR_REPO) {
+      lines.push('🔁 Espelho: ❌ Espelho para o Claude Duet não configurado (falta VAULT_MIRROR_REPO).');
+      next.push('configurar o espelho (infra/OPERATIONS.md, seção Cofre do Obsidian)');
+    } else {
+      lines.push('🔁 Espelho: ⏳ ainda não rodou; roda a cada 15 min (:00, :15, :30, :45).');
+      next.push('esperar a primeira execução do espelho, ou dispará-la na VPS com curl -X POST http://127.0.0.1:3000/jobs/vaultMirror/trigger');
+    }
   } else {
     lines.push(`🔁 Espelho: ${s.mirror.ok ? '✅' : '⚠️'} ${s.mirror.message} (${when(s.mirror.at)})`);
     if (!s.mirror.ok) next.push('conferir o espelho (infra/OPERATIONS.md, seção Cofre do Obsidian)');
