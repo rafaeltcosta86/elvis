@@ -17,7 +17,9 @@ import {
   updateContact,
   listContacts,
   deleteContact,
+  findByPhone,
 } from '../lib/contactService';
+import { isOwnerSender } from '../lib/ownerGuard';
 import {
   classifyIntent,
   suggestAction,
@@ -761,6 +763,12 @@ async function processWebhook(
     const { sender_id, message_text } = req.body;
     if (!sender_id || !message_text) return res.json({ ok: true });
 
+    // Só o dono comanda o Elvis: outro remetente nunca vira comando nem confirmação.
+    if (!isOwnerSender(sender_id)) {
+      console.warn(`[Webhook ${provider}] remetente não é o dono — ignorado`);
+      return res.json({ ok: true, ignored: true });
+    }
+
     const responseText = await handleIncomingWhatsApp(sender_id, message_text);
     const finalResponse = responseText.startsWith('✅ Tarefa criada:')
       ? `🎙️ Entendi: "${message_text}"\n\n${responseText}`
@@ -792,6 +800,10 @@ router.post('/webhook/baileys-audio', upload.single('audio'), async (req, res) =
     }
 
     const sender_id: string = req.body.sender_id ?? '';
+    if (!isOwnerSender(sender_id)) {
+      console.warn('[Webhook baileys-audio] remetente não é o dono — ignorado');
+      return res.json({ ok: true, ignored: true });
+    }
     const is_forwarded = req.body.is_forwarded === 'true';
     const mimetype: string = req.body.mimetype ?? req.file.mimetype ?? 'audio/ogg; codecs=opus';
 
@@ -849,6 +861,50 @@ router.post('/webhook/baileys-audio', upload.single('audio'), async (req, res) =
     res.json({ ok: true });
   } catch (err) {
     console.error('Webhook baileys-audio error:', sanitizeError(err));
+    res.json({ ok: true });
+  }
+});
+
+// ── Resposta de contato (issue #106, opção B: detectar pelo remetente) ─────
+// A ponte Baileys manda para cá mensagens de quem NÃO é o dono. Nada aqui vira
+// comando: se o remetente for um contato cadastrado, o dono só é avisado.
+// Remetente desconhecido é ignorado (não gasta o limite de envio do WhatsApp).
+router.post('/webhook/baileys-contact', async (req, res) => {
+  try {
+    if (!validateToken(req.headers.authorization, process.env.BAILEYS_WEBHOOK_SECRET ?? '')) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const { from_phone, message_text } = req.body ?? {};
+    const text = typeof message_text === 'string' ? message_text.trim() : '';
+    if (!from_phone || !text) return res.json({ ok: true, ignored: true });
+
+    const contact = await findByPhone(String(from_phone));
+    if (!contact) {
+      console.log('[Webhook baileys-contact] remetente desconhecido — ignorado');
+      return res.json({ ok: true, ignored: true });
+    }
+
+    const ownerPhone = process.env.OWNER_PHONE ?? '';
+    if (!ownerPhone) return res.json({ ok: true, ignored: true });
+
+    await sendWhatsApp(
+      ownerPhone,
+      `📩 *${contact.name}* respondeu ao Elvis:\n"${text}"\n\n` +
+        `ℹ️ Não executei nada, só estou te avisando.\n` +
+        `👉 Se quiser responder, me diga: manda para ${contact.name}: <sua mensagem>`
+    );
+    await prisma.auditLog.create({
+      data: {
+        actor: 'contact',
+        action: 'contact.reply_forwarded',
+        entity_type: 'Contact',
+        entity_id: contact.id,
+        summary: `Resposta de ${contact.name} encaminhada ao dono`,
+      },
+    });
+    res.json({ ok: true, forwarded: true });
+  } catch (err) {
+    console.error('Webhook baileys-contact error:', sanitizeError(err));
     res.json({ ok: true });
   }
 });

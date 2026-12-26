@@ -79,6 +79,9 @@ import {
 // findByName is mocked to return null by default (env var contacts used instead)
 import { classifyIntent, generateIntroduction } from '../../lib/llmService';
 
+// Só o dono comanda o Elvis (ownerGuard): o sender_id dos testes é o dono.
+process.env.OWNER_PHONE = '551199999999';
+
 const app = express();
 app.use(express.json());
 app.use('/', webhookRouter);
