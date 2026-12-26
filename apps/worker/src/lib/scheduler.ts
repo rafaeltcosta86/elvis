@@ -8,6 +8,36 @@ const redisConnection = {
 
 export const schedulerQueue = new Queue('scheduler', { connection: redisConnection });
 
+/**
+ * Jobs proativos (mensagens que o Elvis manda sem ser pedido). Desde 2026-12-26 a
+ * proatividade é exclusiva do Claude Duet (briefing da manhã e check-ins de lá),
+ * para o dono não receber tudo em dobro. Ficam desligados por padrão e voltam com
+ * PROACTIVE_JOBS_ENABLED=true. Lembretes pedidos pelo dono (reminder) e o
+ * health-check da fila continuam sempre ligados.
+ */
+export const PROACTIVE_JOBS = ['briefing', 'checkin', 'review', 'emailSummary', 'weeklyReport'] as const;
+
+function isProactiveJob(name: string): boolean {
+  return (PROACTIVE_JOBS as readonly string[]).includes(name);
+}
+
+export function proactiveJobsEnabled(): boolean {
+  return process.env.PROACTIVE_JOBS_ENABLED === 'true';
+}
+
+/** Remove do Redis os agendamentos recorrentes antigos dos jobs proativos. */
+async function removeProactiveRepeatables(): Promise<number> {
+  const repeatables = await schedulerQueue.getRepeatableJobs();
+  let removed = 0;
+  for (const r of repeatables) {
+    if (isProactiveJob(r.name)) {
+      await schedulerQueue.removeRepeatableByKey(r.key);
+      removed++;
+    }
+  }
+  return removed;
+}
+
 export async function initScheduler(
   briefingHandler: (job: any) => Promise<void>,
   checkinHandler: (job: any) => Promise<void>,
@@ -20,6 +50,11 @@ export async function initScheduler(
   const worker = new Worker('scheduler', async (job) => {
     if (process.env.JOBS_ENABLED === 'false') {
       console.log('[SKIP] jobs disabled via JOBS_ENABLED=false');
+      return;
+    }
+
+    if (isProactiveJob(job.name) && !proactiveJobsEnabled()) {
+      console.log(`[SKIP] ${job.name}: proatividade é do Claude Duet (PROACTIVE_JOBS_ENABLED != true)`);
       return;
     }
 
@@ -60,65 +95,73 @@ export async function initScheduler(
   });
 
   // Register cron jobs (timezone: America/Sao_Paulo)
-  await schedulerQueue.add(
-    'briefing',
-    {},
-    {
-      repeat: {
-        pattern: '30 7 * * *', // 07:30 every day
-        tz: 'America/Sao_Paulo',
-      },
-      removeOnComplete: true,
-    }
-  );
+  const proactive = proactiveJobsEnabled();
+  if (!proactive) {
+    const removed = await removeProactiveRepeatables();
+    console.log(`proactive jobs disabled (Claude Duet cuida da proatividade); ${removed} agendamento(s) antigo(s) removido(s)`);
+  }
 
-  await schedulerQueue.add(
-    'checkin',
-    {},
-    {
-      repeat: {
-        pattern: '30 13 * * *', // 13:30 every day
-        tz: 'America/Sao_Paulo',
-      },
-      removeOnComplete: true,
-    }
-  );
+  if (proactive) {
+    await schedulerQueue.add(
+      'briefing',
+      {},
+      {
+        repeat: {
+          pattern: '30 7 * * *', // 07:30 every day
+          tz: 'America/Sao_Paulo',
+        },
+        removeOnComplete: true,
+      }
+    );
 
-  await schedulerQueue.add(
-    'review',
-    {},
-    {
-      repeat: {
-        pattern: '0 20 * * *', // 20:00 every day
-        tz: 'America/Sao_Paulo',
-      },
-      removeOnComplete: true,
-    }
-  );
+    await schedulerQueue.add(
+      'checkin',
+      {},
+      {
+        repeat: {
+          pattern: '30 13 * * *', // 13:30 every day
+          tz: 'America/Sao_Paulo',
+        },
+        removeOnComplete: true,
+      }
+    );
 
-  await schedulerQueue.add(
-    'emailSummary',
-    {},
-    {
-      repeat: {
-        pattern: '0 18 * * *', // 18:00 every day
-        tz: 'America/Sao_Paulo',
-      },
-      removeOnComplete: true,
-    }
-  );
+    await schedulerQueue.add(
+      'review',
+      {},
+      {
+        repeat: {
+          pattern: '0 20 * * *', // 20:00 every day
+          tz: 'America/Sao_Paulo',
+        },
+        removeOnComplete: true,
+      }
+    );
 
-  await schedulerQueue.add(
-    'weeklyReport',
-    {},
-    {
-      repeat: {
-        pattern: '0 20 * * 0', // 20:00 every Sunday
-        tz: 'America/Sao_Paulo',
-      },
-      removeOnComplete: true,
-    }
-  );
+    await schedulerQueue.add(
+      'emailSummary',
+      {},
+      {
+        repeat: {
+          pattern: '0 18 * * *', // 18:00 every day
+          tz: 'America/Sao_Paulo',
+        },
+        removeOnComplete: true,
+      }
+    );
+
+    await schedulerQueue.add(
+      'weeklyReport',
+      {},
+      {
+        repeat: {
+          pattern: '0 20 * * 0', // 20:00 every Sunday
+          tz: 'America/Sao_Paulo',
+        },
+        removeOnComplete: true,
+      }
+    );
+  }
 
   await schedulerQueue.add(
     'reminder',
@@ -145,7 +188,11 @@ export async function initScheduler(
   );
 
   console.log('scheduler initialized');
-  console.log('6 cron jobs registered: briefing (07:30), checkin (13:30), review (20:00), emailSummary (18:00), weeklyReport (Sun 20:00), queueHealthCheck (hourly)');
+  console.log(
+    proactive
+      ? '7 cron jobs registered: briefing (07:30), checkin (13:30), review (20:00), emailSummary (18:00), weeklyReport (Sun 20:00), reminder (every minute), queueHealthCheck (hourly)'
+      : '2 cron jobs registered: reminder (every minute), queueHealthCheck (hourly)'
+  );
 
   return worker;
 }
