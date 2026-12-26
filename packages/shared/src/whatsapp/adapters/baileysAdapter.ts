@@ -12,7 +12,9 @@ export class BaileysAdapter implements WhatsAppAdapter {
     await axios.post(
       `${this.baileysUrl}/send`,
       { to, text },
-      { timeout: 10_000 }
+      // O /send do Baileys espera até 30 s a sessão sincronizar antes de enviar. Com 10 s
+      // o pedido expirava aqui e a mensagem saía depois, sem ninguém saber.
+      { timeout: 45_000 }
     );
     console.log(`[Baileys] enviou para ${to}: ${text}`);
   }

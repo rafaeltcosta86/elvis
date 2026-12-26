@@ -24,6 +24,7 @@ vi.mock('../../lib/prisma', () => ({
       create: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn(),
     },
     reminder: {
       create: vi.fn(),
@@ -407,37 +408,92 @@ describe('Webhook — SEND_MESSAGE (via LLM UNKNOWN path)', () => {
 });
 
 describe('Webhook — CONFIRM intent', () => {
+  const PENDING_COMM = {
+    id: 'comm-uuid-001',
+    provider: 'WHATSAPP',
+    status: 'AWAITING_APPROVAL',
+    to: '5511988880000',
+    body: 'olá tudo bem',
+    metadata: { contactName: 'assistente' },
+  };
+  const ownerText = (): string =>
+    (sendWhatsApp as any).mock.calls.find(([to]: [string]) => to === '551199999999')?.[1];
+
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.WEBHOOK_SECRET = WEBHOOK_SECRET;
-    (sendWhatsApp as any).mockResolvedValue(undefined);
+    (sendWhatsApp as any).mockResolvedValue({ ok: true });
     (prisma.auditLog.create as any).mockResolvedValue({});
+    (prisma.communication.updateMany as any).mockResolvedValue({ count: 1 });
   });
 
-  it('sends the WhatsApp message and updates status to SENT on confirm', async () => {
-    (prisma.communication.findUnique as any).mockResolvedValue({
-      id: 'comm-uuid-001',
-      provider: 'WHATSAPP',
-      status: 'AWAITING_APPROVAL',
-      to: '5511988880000',
-      body: 'olá tudo bem',
-      metadata: { contactName: 'assistente' },
-    });
-    (prisma.communication.update as any).mockResolvedValue({});
+  it('claims atomically, sends and confirms "Enviado" only after a successful send', async () => {
+    (prisma.communication.findUnique as any).mockResolvedValue(PENDING_COMM);
 
     await webhookPost('/confirmar comm-uuid-001');
 
-    expect(sendWhatsApp).toHaveBeenCalledWith('5511988880000', 'olá tudo bem');
-    expect(prisma.communication.update).toHaveBeenCalledWith(
+    expect(prisma.communication.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'comm-uuid-001' },
+        where: { id: 'comm-uuid-001', status: 'AWAITING_APPROVAL' },
         data: expect.objectContaining({ status: 'SENT' }),
       })
     );
-    const sentText: string = (sendWhatsApp as any).mock.calls.find(
-      ([to]: [string]) => to === '551199999999'
-    )?.[1];
-    expect(sentText).toContain('Enviado para');
+    expect(sendWhatsApp).toHaveBeenCalledWith('5511988880000', 'olá tudo bem');
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: 'whatsapp.sent' }) })
+    );
+    expect(ownerText()).toContain('Enviado para');
+  });
+
+  it('does not send twice when another "1" already claimed it', async () => {
+    (prisma.communication.findUnique as any).mockResolvedValue(PENDING_COMM);
+    (prisma.communication.updateMany as any).mockResolvedValue({ count: 0 });
+
+    await webhookPost('/confirmar comm-uuid-001');
+
+    expect(sendWhatsApp).not.toHaveBeenCalledWith('5511988880000', expect.anything());
+    expect(ownerText()).toContain('já foi processada');
+  });
+
+  it('when the send surely failed, says it was not sent, releases the claim and offers 1 again', async () => {
+    (prisma.communication.findUnique as any).mockResolvedValue(PENDING_COMM);
+    (sendWhatsApp as any).mockImplementation(async (to: string) =>
+      to === '5511988880000' ? { ok: false, reason: 'rate_limited', detail: 'limite de 30 por dia' } : { ok: true }
+    );
+
+    await webhookPost('/confirmar comm-uuid-001');
+
+    const text = ownerText();
+    expect(text).not.toContain('Enviado para');
+    expect(text).toContain('Não enviei');
+    expect(text).toContain('limite de envios');
+    expect(text).toContain('responda 1');
+    expect(prisma.communication.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { id: 'comm-uuid-001', status: 'SENT' },
+        data: expect.objectContaining({ status: 'AWAITING_APPROVAL' }),
+      })
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: 'whatsapp.send_failed' }) })
+    );
+  });
+
+  it('when the outcome is unknown (timeout), says it may have gone out and does not release for a resend', async () => {
+    (prisma.communication.findUnique as any).mockResolvedValue(PENDING_COMM);
+    (sendWhatsApp as any).mockImplementation(async (to: string) =>
+      to === '5511988880000' ? { ok: false, reason: 'unknown', detail: 'ECONNABORTED' } : { ok: true }
+    );
+
+    await webhookPost('/confirmar comm-uuid-001');
+
+    const text = ownerText();
+    expect(text).not.toContain('Enviado para');
+    expect(text).toContain('não sei se ela saiu');
+    expect(prisma.communication.updateMany).toHaveBeenCalledTimes(1); // só a trava, sem liberar
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ action: 'whatsapp.send_unknown' }) })
+    );
   });
 
   it('replies with error if communication_id not found on confirm', async () => {
@@ -462,6 +518,7 @@ describe('Webhook — CONFIRM intent', () => {
 
     const sentText: string = (sendWhatsApp as any).mock.calls[0][1];
     expect(sentText).toContain('já foi');
+    expect(prisma.communication.updateMany).not.toHaveBeenCalled();
   });
 });
 

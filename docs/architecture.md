@@ -99,6 +99,12 @@ Substitui o desenho do M5 (regex + Groq com uma intenção por mensagem).
 - Tokens OAuth: AES-GCM com master key via env (`OAUTH_ENC_KEY`)
 - Secrets: somente via variáveis de ambiente, nunca commitar
 - Approval gates obrigatórios: enviar e-mail, criar/alterar evento, msg para terceiros
+- Envio honesto (dez/2026): `send` devolve `SendResult` e nunca lança. O `CONFIRM` trava a proposta com
+  `updateMany` `AWAITING_APPROVAL → SENT` (só um "1" executa, inclusive depois de restart) e só responde
+  "Enviado" com `ok`. Falha certa (allowlist, limite, Baileys recusou) devolve a proposta para
+  `AWAITING_APPROVAL` e oferece o 1 de novo; resultado incerto (timeout) fica `SENT`, avisa o dono e não reenvia.
+- Limite de envios (`WHATSAPP_RATE_LIMIT_HOUR/DAY`) vale só para terceiros: respostas ao dono (número,
+  `@lid`, `COMMAND_GROUP_JID`) não contam nem são bloqueadas.
 
 ---
 

@@ -7,7 +7,7 @@ vi.mock('../../lib/prisma', () => ({
     task: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     userProfile: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     auditLog: { create: vi.fn() },
-    communication: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    communication: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     reminder: { create: vi.fn(), update: vi.fn() },
   },
 }));
@@ -75,7 +75,8 @@ const NOTICE = '⚠️ Cérebro novo indisponível agora; usei o modo simples.';
 
 function setupMocks() {
   vi.clearAllMocks();
-  (sendWhatsApp as any).mockResolvedValue(undefined);
+  (sendWhatsApp as any).mockResolvedValue({ ok: true });
+  (prisma.communication.updateMany as any).mockResolvedValue({ count: 1 });
   (prisma.task.findMany as any).mockResolvedValue([{ id: 't1', title: 'Pagar luz', status: 'PENDING', priority: 'URGENT', due_at: null }]);
   (prisma.task.findUnique as any).mockResolvedValue({ id: 't1', title: 'Pagar luz' });
   (prisma.task.update as any).mockResolvedValue({});
