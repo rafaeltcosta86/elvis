@@ -27,6 +27,10 @@ Create an A record: `elvis.yourdomain.com → <VPS IP>`
 
 Set `ELVIS_DOMAIN=elvis.yourdomain.com` in `.env.prod`.
 
+Portas 80 e 443 precisam estar liberadas no firewall da Hostinger (Let's Encrypt usa a 80).
+A API **não** fica exposta: escuta só em `127.0.0.1:3000` no VPS. Pelo domínio, o Caddy
+responde apenas `/health`; qualquer outra rota retorna 404.
+
 ### 4. Deploy
 
 ```bash
@@ -35,11 +39,11 @@ chmod +x scripts/*.sh
 ```
 
 This will:
-1. Build Docker images for api and worker
+1. Build Docker images for api, worker and baileys
 2. Start postgres and redis
 3. Run `prisma migrate deploy` (safe, non-destructive)
 4. Start all services including Caddy (auto-TLS)
-5. Run smoke tests
+5. Run smoke tests against `http://127.0.0.1:3000` and check `https://$ELVIS_DOMAIN/health`
 
 ### 5. Bootstrap OAuth tokens (first time only)
 
@@ -78,14 +82,15 @@ For zero-downtime (skip build step):
 docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs --tail=50 api
 docker compose -f docker-compose.prod.yml logs --tail=50 worker
-./scripts/smoke-test.sh https://elvis.yourdomain.com
+./scripts/smoke-test.sh http://127.0.0.1:3000      # rotas internas (no VPS)
+curl -fsS https://elvis.yourdomain.com/health        # única rota pública
+docker compose -f docker-compose.prod.yml logs --tail=50 caddy
 ```
 
-### Manual job trigger
+### Manual job trigger (só de dentro do VPS)
 
 ```bash
-curl -X POST https://elvis.yourdomain.com/jobs/briefing/trigger
-curl -X POST https://elvis.yourdomain.com/jobs/weekly-report/trigger
+curl -X POST http://127.0.0.1:3000/jobs/reminder/trigger
 ```
 
 ---

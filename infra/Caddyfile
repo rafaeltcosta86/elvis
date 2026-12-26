@@ -1,5 +1,15 @@
 {$ELVIS_DOMAIN} {
-    reverse_proxy api:3000
+    # Só /health é público. As demais rotas da API não têm autenticação própria
+    # (tarefas, e-mail, calendário, jobs), então ficam acessíveis apenas de dentro
+    # do VPS (127.0.0.1:3000) e da rede Docker interna. Para expor uma rota nova,
+    # ela precisa ter autenticação antes de entrar aqui.
+    handle /health {
+        reverse_proxy api:3000
+    }
+
+    handle {
+        respond 404
+    }
 
     log {
         output file /var/log/caddy/access.log

@@ -17,7 +17,7 @@ echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Starting Elvis deploy"
 
 if [[ "$SKIP_BUILD" == false ]]; then
   echo "--- Building images ---"
-  $COMPOSE build --no-cache api worker
+  $COMPOSE build --no-cache api worker baileys
 fi
 
 echo "--- Starting infrastructure ---"
@@ -35,6 +35,17 @@ $COMPOSE up -d
 
 echo "--- Waiting for API to respond ---"
 sleep 5
-"$SCRIPT_DIR/smoke-test.sh" "${ELVIS_DOMAIN:-http://localhost}"
+# A API só escuta em 127.0.0.1:3000 no VPS; o Caddy expõe publicamente apenas /health.
+"$SCRIPT_DIR/smoke-test.sh" "http://127.0.0.1:3000"
+
+DOMAIN="$(grep -E '^ELVIS_DOMAIN=' "$PROJECT_ROOT/.env.prod" | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+if [[ -n "$DOMAIN" ]]; then
+  echo "--- Checking public HTTPS (Caddy) ---"
+  if curl -fsS --max-time 15 "https://$DOMAIN/health" > /dev/null; then
+    echo "PASS [public health] https://$DOMAIN/health"
+  else
+    echo "WARN [public health] https://$DOMAIN/health não respondeu (o certificado pode levar 1-2 min na primeira vez; confira o DNS e: docker compose -f docker-compose.prod.yml logs caddy)"
+  fi
+fi
 
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Deploy complete"
