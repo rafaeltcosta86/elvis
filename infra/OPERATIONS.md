@@ -104,22 +104,45 @@ curl -X POST http://127.0.0.1:3000/jobs/briefing/trigger   # só tem efeito com 
 
 ```bash
 ./scripts/backup.sh
-ls backups/  # elvis_YYYYMMDD_HHMMSS.dump
+ls -lh backups/  # elvis_YYYYMMDD_HHMMSS.dump (UTC), modo 600
 ```
+
+O script não faz `source` do `.env.prod` (o formato dotenv do Docker aceita valores
+com espaço sem aspas, que o bash executaria como comando). Usuário e banco vêm do
+container `postgres`. O dump é gravado como `.partial`, conferido com
+`pg_restore --list` e só então renomeado; a retenção (dumps com 7 dias ou mais) só
+roda depois de um backup bom. Um `flock` impede dois backups ao mesmo tempo.
 
 ### Schedule automatic backups (VPS cron)
 
 ```bash
-crontab -e
-# Add:
-0 3 * * * /opt/elvis/scripts/backup.sh >> /var/log/elvis-backup.log 2>&1
+cd /opt/elvis
+sudo ./scripts/install-backup-cron.sh   # idempotente; --uninstall remove
 ```
+
+Cria `/etc/cron.d/elvis-backup` (todo dia às 03:00 UTC, log em
+`/var/log/elvis-backup.log`) e `/etc/logrotate.d/elvis-backup` (log semanal, 8 semanas).
+Avisa se o relógio da VPS não está em UTC, se o serviço cron não está rodando ou se o
+crontab do root já chama o `backup.sh`.
+
+Conferir depois da primeira noite:
+
+```bash
+tail -n 5 /var/log/elvis-backup.log
+ls -lh /opt/elvis/backups/
+```
+
+> Os dumps ficam na própria VPS: se o servidor for perdido, os backups vão junto.
+> Cópia externa ainda não está configurada.
 
 ### Restore a backup
 
 ```bash
 ./scripts/restore.sh backups/elvis_20260320_030000.dump
 ```
+
+O script confere o dump antes de apagar qualquer coisa e pede para digitar o nome do
+banco (`--yes` pula a pergunta).
 
 > **Warning:** This drops and recreates the database. Stop the api/worker first:
 > ```bash
