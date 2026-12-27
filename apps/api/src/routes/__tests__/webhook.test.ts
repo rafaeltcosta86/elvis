@@ -25,6 +25,7 @@ vi.mock('../../lib/prisma', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
+      findFirst: vi.fn(),
     },
     reminder: {
       create: vi.fn(),
@@ -531,6 +532,65 @@ describe('Webhook — CONFIRM intent', () => {
     const sentText: string = (sendWhatsApp as any).mock.calls[0][1];
     expect(sentText).toContain('já foi');
     expect(prisma.communication.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('Webhook — "1"/"2" sem pedido pendente', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.WEBHOOK_SECRET = WEBHOOK_SECRET;
+    (sendWhatsApp as any).mockResolvedValue({ ok: true });
+  });
+
+  it('um segundo "1" diz que a última mensagem já foi confirmada e não reenvia', async () => {
+    (prisma.communication.findFirst as any).mockResolvedValue({
+      id: 'comm-1', status: 'SENT', to: '5511988880000', metadata: { contactName: 'Mãe', sender_id: '551199999999' },
+    });
+
+    await webhookPost('1');
+
+    const text: string = (sendWhatsApp as any).mock.calls[0][1];
+    expect(text).toBe('ℹ️ Nada pendente para confirmar: a mensagem para Mãe já foi confirmada.');
+    expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+    expect(prisma.communication.updateMany).not.toHaveBeenCalled();
+    expect(prisma.communication.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ metadata: { path: ['sender_id'], equals: '551199999999' } }),
+        orderBy: { created_at: 'desc' },
+      })
+    );
+  });
+
+  it('um "2" depois de cancelar diz que já foi cancelado', async () => {
+    (prisma.communication.findFirst as any).mockResolvedValue({
+      id: 'comm-2', status: 'CANCELLED', to: null, metadata: { kind: 'CREATE_EVENT', title: 'Dentista', sender_id: '551199999999' },
+    });
+
+    await webhookPost('2');
+
+    const text: string = (sendWhatsApp as any).mock.calls[0][1];
+    expect(text).toBe('ℹ️ Nada pendente para cancelar: o evento *Dentista* foi cancelado.');
+  });
+
+  it('pedido que expirou sem confirmação pede para repetir', async () => {
+    (prisma.communication.findFirst as any).mockResolvedValue({
+      id: 'comm-3', status: 'AWAITING_APPROVAL', to: '5511988880000', metadata: { contactName: 'Ana', sender_id: '551199999999' },
+    });
+
+    await webhookPost('1');
+
+    const text: string = (sendWhatsApp as any).mock.calls[0][1];
+    expect(text).toContain('a mensagem para Ana passou do prazo');
+    expect(text).toContain('peça de novo');
+  });
+
+  it('sem pedido recente, responde só que não há nada pendente', async () => {
+    (prisma.communication.findFirst as any).mockResolvedValue(null);
+
+    await webhookPost('1');
+
+    const text: string = (sendWhatsApp as any).mock.calls[0][1];
+    expect(text).toBe('ℹ️ Nada pendente para confirmar.');
   });
 });
 

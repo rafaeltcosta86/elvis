@@ -175,6 +175,43 @@ async function releaseCommunication(id: string, senderId: string): Promise<void>
   await savePending(senderId, id);
 }
 
+const RECENT_PROPOSAL_MS = 60 * 60 * 1000;
+
+/** Descreve uma proposta para o dono, com o gênero certo para concordar o particípio. */
+function describeProposal(meta: Record<string, unknown>, to: string | null): { text: string; fem: boolean } {
+  if (meta?.kind === 'CREATE_EVENT') return { text: `o evento *${String(meta.title ?? '')}*`, fem: false };
+  if (meta?.kind === 'DELETE_CONTACT') return { text: `a remoção do contato ${String(meta.contactName ?? '')}`, fem: true };
+  if (meta?.source === 'audio_forwarded') return { text: 'a sugestão do áudio', fem: true };
+  return { text: `a mensagem para ${String(meta?.contactName ?? to ?? 'o contato')}`, fem: true };
+}
+
+/**
+ * Resposta para "1"/"2" sem pedido pendente: em vez de "Solicitação não encontrada",
+ * conta o que aconteceu com o último pedido deste remetente na última hora.
+ */
+async function nothingPendingText(senderId: string, verb: 'confirmar' | 'cancelar'): Promise<string> {
+  const head = `ℹ️ Nada pendente para ${verb}`;
+  const last = await prisma.communication
+    .findFirst({
+      where: {
+        metadata: { path: ['sender_id'], equals: senderId },
+        created_at: { gte: new Date(Date.now() - RECENT_PROPOSAL_MS) },
+      },
+      orderBy: { created_at: 'desc' },
+    })
+    .catch(() => null);
+  if (!last) return `${head}.`;
+
+  const { text, fem } = describeProposal(last.metadata as Record<string, unknown>, last.to);
+  const end = fem ? 'a' : 'o';
+  if (last.status === 'SENT') return `${head}: ${text} já foi confirmad${end}.`;
+  if (last.status === 'CANCELLED') return `${head}: ${text} foi cancelad${end}.`;
+  if (last.status === 'AWAITING_APPROVAL') {
+    return `${head}: ${text} passou do prazo de confirmação.\n\n👉 Próximo passo: se ainda quiser, peça de novo.`;
+  }
+  return `${head}.`;
+}
+
 const AGENT_FALLBACK_NOTICE = '⚠️ Cérebro novo indisponível agora; usei o modo simples.';
 
 // Cérebro com Claude (ELVIS_BRAIN=agent). null = indisponível: segue o modo simples (Groq).
@@ -474,7 +511,8 @@ async function handleIncomingWhatsApp(
         const commId = args?.communication_id ?? await getPending(sender_id);
         const comm = commId ? await prisma.communication.findUnique({ where: { id: commId } }) : null;
         if (!comm) {
-          responseText = `❌ Solicitação não encontrada.`;
+          // "1" solto sem nada pendente (ex.: um segundo "1" depois do envio): diz o que houve com o último pedido.
+          responseText = args?.communication_id ? `❌ Solicitação não encontrada.` : await nothingPendingText(sender_id, 'confirmar');
           break;
         }
         if (comm.status !== 'AWAITING_APPROVAL') {
@@ -620,7 +658,7 @@ async function handleIncomingWhatsApp(
         const commId = args?.communication_id ?? await getPending(sender_id);
         const comm = commId ? await prisma.communication.findUnique({ where: { id: commId } }) : null;
         if (!comm) {
-          responseText = `❌ Solicitação não encontrada.`;
+          responseText = args?.communication_id ? `❌ Solicitação não encontrada.` : await nothingPendingText(sender_id, 'cancelar');
           break;
         }
         if (comm.status !== 'AWAITING_APPROVAL') {
