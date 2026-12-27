@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # deploy.sh — Build, migrate, and start prod services
 # Usage: ./scripts/deploy.sh [--skip-build]
+# Saída 3: tudo subiu, mas o smoke test reprovou alguma rota (veja as linhas FAIL).
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 COMPOSE="docker compose -f $PROJECT_ROOT/docker-compose.prod.yml --env-file $PROJECT_ROOT/.env.prod"
+
+# Um deploy por vez, manual ou pelo GitHub Actions (scripts/deploy-remote.sh já segura a trava).
+if [[ "${ELVIS_DEPLOY_LOCKED:-}" != "1" ]] && command -v flock > /dev/null; then
+  exec 9>"${ELVIS_DEPLOY_LOCK:-/run/lock/elvis-deploy.lock}"
+  if ! flock -n 9; then
+    echo "❌ Outro deploy está rodando. Tente de novo quando ele terminar." >&2
+    exit 75
+  fi
+fi
 
 SKIP_BUILD=false
 for arg in "$@"; do
@@ -36,7 +46,8 @@ $COMPOSE up -d
 echo "--- Waiting for API to respond ---"
 sleep 5
 # A API só escuta em 127.0.0.1:3000 no VPS; o Caddy expõe publicamente apenas /health.
-"$SCRIPT_DIR/smoke-test.sh" "http://127.0.0.1:3000"
+SMOKE_OK=true
+"$SCRIPT_DIR/smoke-test.sh" "http://127.0.0.1:3000" || SMOKE_OK=false
 
 DOMAIN="$(grep -E '^ELVIS_DOMAIN=' "$PROJECT_ROOT/.env.prod" | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
 if [[ -n "$DOMAIN" ]]; then
@@ -46,6 +57,11 @@ if [[ -n "$DOMAIN" ]]; then
   else
     echo "WARN [public health] https://$DOMAIN/health não respondeu (o certificado pode levar 1-2 min na primeira vez; confira o DNS e: docker compose -f docker-compose.prod.yml logs caddy)"
   fi
+fi
+
+if [[ "$SMOKE_OK" == false ]]; then
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Deploy complete, mas o smoke test reprovou (linhas FAIL acima)"
+  exit 3
 fi
 
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] Deploy complete"
