@@ -1,0 +1,114 @@
+name: Deploy
+
+# Deploy automático na VPS depois de cada merge na main.
+# Nunca roda em pull_request: código de PR não chega perto dos segredos de produção.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+  workflow_dispatch:
+    inputs:
+      pular_build:
+        description: 'Reaproveitar as imagens já construídas (deploy.sh --skip-build)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    name: Verificar antes do deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @elvis/shared
+        run: pnpm --filter @elvis/shared build
+
+      - name: Gerar Prisma Client
+        run: pnpm --filter api exec prisma generate
+
+      - name: Typecheck
+        run: pnpm -r --filter '!@elvis/shared' typecheck
+
+      - name: Testes
+        run: pnpm test
+
+  deploy:
+    name: Deploy na VPS
+    needs: verificar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Segredos ficam no ambiente "producao", liberado só para a main.
+    environment: producao
+    # Um deploy por vez; se chegar outro merge no meio, ele espera (o mais novo vence).
+    concurrency:
+      group: deploy-producao
+      cancel-in-progress: false
+    steps:
+      - name: Conferir os segredos
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          missing=""
+          [ -n "$VPS_HOST" ] || missing="$missing VPS_HOST"
+          [ -n "$VPS_SSH_KEY" ] || missing="$missing VPS_SSH_KEY"
+          [ -n "$VPS_KNOWN_HOSTS" ] || missing="$missing VPS_KNOWN_HOSTS"
+          if [ -n "$missing" ]; then
+            echo "::error::Faltam segredos no ambiente producao:$missing (veja infra/OPERATIONS.md, Deploy automático)"
+            exit 1
+          fi
+
+      - name: Rodar o deploy na VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          PULAR_BUILD: ${{ inputs.pular_build }}
+          SHA: ${{ github.sha }}
+        run: |
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/elvis_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/elvis_known_hosts
+
+          request="deploy $SHA"
+          if [ "$PULAR_BUILD" = "true" ]; then request="$request --skip-build"; fi
+
+          # A saída vem da VPS: não deixar que vire comando do Actions.
+          token="$(openssl rand -hex 16)"
+          echo "::stop-commands::$token"
+          rc=0
+          ssh -i ~/.ssh/elvis_deploy \
+            -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/elvis_known_hosts" \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=6 \
+            "root@$VPS_HOST" "$request" || rc=$?
+          echo "::$token::"
+
+          case "$rc" in
+            0) echo "Deploy concluído." ;;
+            10) echo "::warning::Elvis no ar, mas o smoke test reprovou rotas não essenciais. Veja o log acima." ;;
+            *) echo "::error::Deploy falhou (código $rc). Log completo em /var/log/elvis-deploy na VPS."; exit 1 ;;
+          esac
+
+      - name: Apagar a chave do runner
+        if: always()
+        run: rm -f ~/.ssh/elvis_deploy ~/.ssh/elvis_known_hosts

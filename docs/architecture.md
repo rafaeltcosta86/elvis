@@ -265,6 +265,26 @@ Substitui o desenho do M5 (regex + Groq com uma intenção por mensagem).
 | `scripts/restore.sh` | Restaura dump específico |
 | `scripts/smoke-test.sh` | Valida /health, /status, /today após deploy |
 | `scripts/deploy.sh` | Pull imagens → migrate deploy → docker compose up -d |
+| `scripts/deploy-remote.sh` | Comando forçado da chave do deploy automático: aceita só `deploy <sha> [--skip-build]` |
+| `scripts/deploy-key.sh` | Gera e instala na VPS a chave restrita do deploy automático |
+
+---
+
+## M16 — Deploy automático a cada merge ([TRAD], 2026-12-27)
+
+Pedido do dono: o ok do merge vira o ok do deploy, sem depender do computador dele.
+
+| Decisão | Escolha | Justificativa |
+|---------|---------|---------------|
+| Gatilho | `.github/workflows/deploy.yml` em push na `main` (fora `docs/` e `.md`) e `workflow_dispatch`; nunca em `pull_request` | Código de PR não chega aos segredos de produção |
+| Portão | Job `verificar` (typecheck + testes) antes do job `deploy` | Não depende de o Sentinel rodar no push (ele filtra caminhos) |
+| Segredos | Ambiente `producao` liberado só para a `main`: `VPS_HOST`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` | Um branch qualquer não lê a chave; host conferido (`StrictHostKeyChecking=yes`) |
+| Acesso à VPS | Chave ed25519 no `authorized_keys` do root com `restrict,command="scripts/deploy-remote.sh"` | Mesmo vazada, só roda o deploy; sem shell, túnel ou pty |
+| O que roda | `deploy-remote.sh` aceita só `deploy <sha de 40 caracteres> [--skip-build]`, avança a `main` por fast-forward até o sha (só se o sha estiver na `main` do GitHub) e chama o `deploy.sh` | Deploy do commit exato que passou na verificação; nunca merge ou reset na VPS |
+| Robustez | Worker destacado (`setsid`) com trava `flock` compartilhada com o `deploy.sh` manual; `concurrency` no Actions | Queda do SSH não interrompe um deploy no meio; nunca dois deploys juntos |
+| Logs | Completo em `/var/log/elvis-deploy/` na VPS; no Actions só etapas e PASS/FAIL com endereços mascarados | Logs do Actions são públicos neste repositório |
+| Smoke test | `deploy.sh` sai com 3 quando só o smoke reprovou; reprovação em `health`/`status` = falha, nas demais = aviso | Integração sem token (ex.: calendário) não deixa todo deploy vermelho |
+| Aviso de falha | Job vermelho + e-mail do GitHub | Sem depender do Elvis estar de pé para avisar que ele caiu |
 
 ---
 

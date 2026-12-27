@@ -76,6 +76,54 @@ For zero-downtime (skip build step):
 ./scripts/deploy.sh --skip-build
 ```
 
+O `deploy.sh` segura uma trava (`/run/lock/elvis-deploy.lock`): se o deploy automático estiver
+rodando, o manual para com "Outro deploy está rodando". Ele termina com código 3 quando tudo subiu
+mas o smoke test reprovou alguma rota (linhas `FAIL`).
+
+### Deploy automático (GitHub Actions)
+
+Cada push na `main` (merge de PR) dispara `.github/workflows/deploy.yml`, exceto quando só mudam
+`docs/` ou arquivos `.md`:
+
+1. **Verificar:** typecheck e testes no GitHub.
+2. **Deploy na VPS:** entra por SSH com uma chave que só consegue rodar `scripts/deploy-remote.sh`
+   (`restrict,command=...` no `authorized_keys` do root). O script aceita só
+   `deploy <sha da main> [--skip-build]`, avança a `main` da VPS até aquele commit (só fast-forward)
+   e roda o `deploy.sh`.
+
+Como funciona:
+
+- O deploy roda destacado da sessão SSH: se a conexão cair, ele termina sozinho.
+- Um deploy por vez (trava na VPS e `concurrency` no Actions). Se a VPS já estiver num commit mais
+  novo, não faz nada.
+- Recusa e não mexe em nada se `/opt/elvis` não estiver na `main`, tiver arquivo do repositório
+  alterado ou divergir do GitHub.
+- **Log completo só na VPS:** `/var/log/elvis-deploy/` (30 mais recentes). Os logs do Actions são
+  públicos neste repositório, então lá aparecem só as etapas e os PASS/FAIL, com endereços
+  mascarados.
+- Resultado: verde = ok; aviso amarelo = Elvis no ar, mas o smoke test reprovou rota não essencial
+  (ex.: calendário sem token); vermelho = falha, ou `health`/`status` reprovados. O GitHub manda
+  e-mail quando um workflow falha.
+- Rodar na mão: Actions > Deploy > Run workflow (opção de pular o build).
+
+Configuração única (como root, **no seu terminal**, não por um agente: a chave privada aparece na tela):
+
+```bash
+cd /opt/elvis && git pull
+./scripts/deploy-key.sh gerar <host-da-vps>   # o mesmo nome que você usa no ssh
+```
+
+O script instala a chave pública com o comando forçado, mostra os três segredos e, quando você
+tecla Enter, apaga a chave privada da VPS. No GitHub:
+
+1. Settings > Environments > New environment: `producao`.
+2. Em *Deployment branches and tags*, escolha *Selected branches and tags* e adicione `main`.
+3. Em *Environment secrets*, crie `VPS_HOST`, `VPS_KNOWN_HOSTS` e `VPS_SSH_KEY` com o que o script mostrou.
+4. Actions > Deploy > Run workflow, para testar.
+
+Trocar a chave: rode `gerar` de novo (substitui a anterior) e atualize `VPS_SSH_KEY`.
+Desligar: `./scripts/deploy-key.sh remover` e apague o segredo.
+
 ### Check service health
 
 ```bash
