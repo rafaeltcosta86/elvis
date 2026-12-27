@@ -191,6 +191,7 @@ function describeProposal(meta: Record<string, unknown>, to: string | null): { t
  */
 async function nothingPendingText(senderId: string, verb: 'confirmar' | 'cancelar'): Promise<string> {
   const head = `ℹ️ Nada pendente para ${verb}`;
+  const none = '\n\n👉 Próximo passo: nenhum.';
   const last = await prisma.communication
     .findFirst({
       where: {
@@ -200,16 +201,16 @@ async function nothingPendingText(senderId: string, verb: 'confirmar' | 'cancela
       orderBy: { created_at: 'desc' },
     })
     .catch(() => null);
-  if (!last) return `${head}.`;
+  if (!last) return `${head}.${none}`;
 
   const { text, fem } = describeProposal(last.metadata as Record<string, unknown>, last.to);
   const end = fem ? 'a' : 'o';
-  if (last.status === 'SENT') return `${head}: ${text} já foi confirmad${end}.`;
-  if (last.status === 'CANCELLED') return `${head}: ${text} foi cancelad${end}.`;
+  if (last.status === 'SENT') return `${head}: ${text} já foi confirmad${end}.${none}`;
+  if (last.status === 'CANCELLED') return `${head}: ${text} foi cancelad${end}.${none}`;
   if (last.status === 'AWAITING_APPROVAL') {
     return `${head}: ${text} passou do prazo de confirmação.\n\n👉 Próximo passo: se ainda quiser, peça de novo.`;
   }
-  return `${head}.`;
+  return `${head}.${none}`;
 }
 
 const AGENT_FALLBACK_NOTICE = '⚠️ Cérebro novo indisponível agora; usei o modo simples.';

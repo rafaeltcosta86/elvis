@@ -550,7 +550,7 @@ describe('Webhook — "1"/"2" sem pedido pendente', () => {
     await webhookPost('1');
 
     const text: string = (sendWhatsApp as any).mock.calls[0][1];
-    expect(text).toBe('ℹ️ Nada pendente para confirmar: a mensagem para Mãe já foi confirmada.');
+    expect(text).toBe('ℹ️ Nada pendente para confirmar: a mensagem para Mãe já foi confirmada.\n\n👉 Próximo passo: nenhum.');
     expect(sendWhatsApp).toHaveBeenCalledTimes(1);
     expect(prisma.communication.updateMany).not.toHaveBeenCalled();
     expect(prisma.communication.findFirst).toHaveBeenCalledWith(
@@ -569,7 +569,7 @@ describe('Webhook — "1"/"2" sem pedido pendente', () => {
     await webhookPost('2');
 
     const text: string = (sendWhatsApp as any).mock.calls[0][1];
-    expect(text).toBe('ℹ️ Nada pendente para cancelar: o evento *Dentista* foi cancelado.');
+    expect(text).toBe('ℹ️ Nada pendente para cancelar: o evento *Dentista* foi cancelado.\n\n👉 Próximo passo: nenhum.');
   });
 
   it('pedido que expirou sem confirmação pede para repetir', async () => {
@@ -590,7 +590,7 @@ describe('Webhook — "1"/"2" sem pedido pendente', () => {
     await webhookPost('1');
 
     const text: string = (sendWhatsApp as any).mock.calls[0][1];
-    expect(text).toBe('ℹ️ Nada pendente para confirmar.');
+    expect(text).toBe('ℹ️ Nada pendente para confirmar.\n\n👉 Próximo passo: nenhum.');
   });
 });
 
