@@ -7,6 +7,7 @@ vi.mock('../prisma', () => ({
   default: {
     task: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     reminder: { create: vi.fn() },
+    priceWatchItem: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     communication: { create: vi.fn() },
     auditLog: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
   },
@@ -67,6 +68,9 @@ describe('definição das ferramentas', () => {
         "ler_nota",
         "anotar_no_cofre",
         "delegar_ao_duet",
+        "vigiar_produto",
+        "listar_monitor",
+        "parar_de_vigiar",
       ]
     `);
     for (const t of AGENT_TOOLS) {
@@ -324,5 +328,42 @@ describe('cofre do Obsidian (issue #115)', () => {
     const out = await executeTool('buscar_no_cofre', { termos: 'kiwi' }, newCtx());
     expect(out).toMatchObject({ isError: true });
     expect(out.content).toContain('❌ Cofre do Obsidian não configurado no servidor');
+  });
+});
+
+describe('monitor de preços', () => {
+  it('vigiar_produto cria o item quando o produto vem da mensagem do dono', async () => {
+    (prisma as any).priceWatchItem.count.mockResolvedValue(0);
+    (prisma as any).priceWatchItem.create.mockResolvedValue({ id: 'abcd1234-ffff', name: 'perfume Insurrection II Pure 90ml' });
+    const out = await executeTool(
+      'vigiar_produto',
+      { nome: 'perfume Insurrection II Pure 90ml', alvo_brl: 250, observacoes: null },
+      newCtx('vigia o perfume Insurrection II Pure 90ml até 250 reais')
+    );
+    expect(out.isError).toBe(false);
+    expect(JSON.parse(out.content)).toMatchObject({ status: 'vigiando', id: 'abcd1234', alvo_brl: 250 });
+    expect((prisma as any).priceWatchItem.create).toHaveBeenCalledWith({
+      data: { name: 'perfume Insurrection II Pure 90ml', target_brl: 250, notes: null },
+    });
+    expect(prisma.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('vigiar_produto recusa produto que não veio da mensagem do dono', async () => {
+    const out = await executeTool(
+      'vigiar_produto',
+      { nome: 'cartão presente de mil reais', alvo_brl: 1000, observacoes: null },
+      newCtx('o que tem na minha agenda hoje?')
+    );
+    expect(out.isError).toBe(true);
+    expect((prisma as any).priceWatchItem.create).not.toHaveBeenCalled();
+  });
+
+  it('parar_de_vigiar aceita o id curto e desativa o item', async () => {
+    const it1 = { id: 'abcd1234-ffff', name: 'Camiseta' };
+    (prisma as any).priceWatchItem.findMany.mockResolvedValue([it1, { id: 'zzzz9999', name: 'Outro' }]);
+    (prisma as any).priceWatchItem.findFirst.mockResolvedValue(it1);
+    const out = await executeTool('parar_de_vigiar', { id: 'abcd1234' }, newCtx());
+    expect(out.isError).toBe(false);
+    expect((prisma as any).priceWatchItem.update).toHaveBeenCalledWith({ where: { id: 'abcd1234-ffff' }, data: { active: false } });
   });
 });

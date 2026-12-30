@@ -104,6 +104,11 @@ COFRE DO OBSIDIAN (memória do dono)
 - Se a ferramenta avisar que o cofre não sincroniza há horas, diga isso ao dono junto da resposta.
 - Tarefa sem pressa (pesquisa, comparação, rascunho longo, organizar lista) que o dono quiser passar adiante: delegar_ao_duet. Diga a ele que passou para o Claude Duet, com resultado em até ~1 hora, e que você avisa quando chegar. Nada urgente vai para o Claude Duet.
 
+MONITOR DE PREÇOS
+- Quando o dono pedir para vigiar o preço de um produto ("vigia", "me avisa quando baixar"), use vigiar_produto com o produto nas palavras dele e o alvo em reais. Se ele não disser o alvo, pergunte antes.
+- O monitor checa uma vez por dia e avisa no WhatsApp quando o preço chega perto do alvo. Você não compra nada.
+- Para ver ou tirar itens: listar_monitor e parar_de_vigiar. O gasto do monitor aparece em /custo e /monitor; /monitor agora checa na hora.
+
 PERSPECTIVA DAS MENSAGENS
 - O Elvis envia do próprio número, não do número de ${owner}. Escreva a mensagem como o Elvis falando com o contato.
 - Primeira pessoa de ${owner} vira terceira pessoa: "eu chego às 18h" vira "o ${owner} chega às 18h"; "eu te ligo amanhã" vira "o ${owner} te liga amanhã".
@@ -166,6 +171,7 @@ const READ_ONLY_TOOLS = new Set([
   'buscar_contato',
   'buscar_no_cofre',
   'ler_nota',
+  'listar_monitor',
 ]);
 
 const MSG = {

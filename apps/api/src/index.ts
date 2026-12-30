@@ -9,6 +9,7 @@ import webhookRouter from './routes/webhook';
 import calendarRouter from './routes/calendar';
 import emailRouter from './routes/email';
 import userRouter from './routes/user';
+import { startPriceMonitorScheduler } from './lib/priceMonitorScheduler';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -27,4 +28,5 @@ app.use('/', userRouter);
 
 app.listen(PORT, () => {
   console.log(`api ready on port ${PORT}`);
+  startPriceMonitorScheduler().catch((err) => console.error('[priceMonitor] agenda não iniciou:', err?.message ?? err));
 });

@@ -35,6 +35,7 @@ import { sanitizeError } from '../lib/logger';
 import { runAgent, isAgentBrainEnabled } from '../lib/agentBrain';
 import { formatVaultStatus } from '../lib/vaultStatus';
 import { formatCostReport } from '../lib/llmUsage';
+import { formatMonitorList, runPriceMonitor, runReportText, markAlerted } from '../lib/priceMonitor';
 import {
   savePending,
   getPending,
@@ -505,6 +506,27 @@ async function handleIncomingWhatsApp(
 
       case 'STATUS': {
         responseText = await formatVaultStatus();
+        break;
+      }
+
+      case 'MONITOR': {
+        responseText = await formatMonitorList();
+        break;
+      }
+
+      case 'MONITOR_RUN': {
+        // A checagem leva minutos: responde já e manda o resultado quando terminar.
+        void runPriceMonitor()
+          .then(async (result) => {
+            await markAlerted(result.checks);
+            await sendWhatsApp(sender_id, runReportText(result));
+          })
+          .catch(async (err) => {
+            console.error('[priceMonitor] /monitor agora falhou:', sanitizeError(err));
+            await sendWhatsApp(sender_id, '⚠️ Entendi: você pediu a checagem de preços, mas ela falhou no meio.\n\n👉 Próximo passo: tente /monitor agora de novo mais tarde.');
+          });
+        responseText =
+          '🏷️ Entendi: você quer checar os preços agora.\n\n✅ Feito: comecei a checagem.\n👉 Próximo passo: te mando o resultado em alguns minutos, com o custo.';
         break;
       }
 

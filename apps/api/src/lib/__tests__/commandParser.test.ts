@@ -1,4 +1,4 @@
-import { parseCommand } from '../commandParser';
+import { parseCommand, COMMAND_REGISTRY } from '../commandParser';
 
 describe('parseCommand', () => {
   describe('/comandos', () => {
@@ -185,5 +185,13 @@ describe('parseCommand', () => {
     it('/custo desc descreve o comando', () => {
       expect(parseCommand('/custo desc')).toEqual({ intent: 'DESCRIBE_COMMAND', args: { commandName: '/custo' } });
     });
+  });
+});
+
+describe('/monitor', () => {
+  it('reconhece /monitor e /monitor agora', () => {
+    expect(parseCommand('/monitor').intent).toBe('MONITOR');
+    expect(parseCommand('/Monitor  agora').intent).toBe('MONITOR_RUN');
+    expect(COMMAND_REGISTRY.some((c) => c.name === '/monitor agora')).toBe(true);
   });
 });

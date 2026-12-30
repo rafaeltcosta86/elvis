@@ -20,11 +20,15 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   'claude-sonnet-5': { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.1 },
 };
 
+/** Busca na web da API (ferramenta web_search): US$ 10 por 1.000 buscas. A leitura de página (web_fetch) só cobra tokens. */
+export const WEB_SEARCH_USD_PER_REQUEST = 0.01;
+
 export interface UsageCounts {
   input_tokens: number;
   output_tokens: number;
   cache_creation_input_tokens?: number | null;
   cache_read_input_tokens?: number | null;
+  server_tool_use?: { web_search_requests?: number | null; web_fetch_requests?: number | null } | null;
 }
 
 /** Preço do modelo; modelo desconhecido usa o do modelo padrão (melhor estimar do que não contar). */
@@ -40,6 +44,7 @@ export function computeCostUsd(model: string, usage: UsageCounts): number {
       usage.output_tokens * p.output +
       (usage.cache_creation_input_tokens ?? 0) * p.cacheWrite +
       (usage.cache_read_input_tokens ?? 0) * p.cacheRead) /
-    1_000_000;
+      1_000_000 +
+    (usage.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_USD_PER_REQUEST;
   return Math.round(raw * 1_000_000) / 1_000_000;
 }

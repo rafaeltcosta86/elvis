@@ -11,7 +11,7 @@ vi.mock('../nanoclawClient', () => ({ sendWhatsApp: vi.fn() }));
 import prisma from '../prisma';
 import redis from '../redis';
 import { sendWhatsApp } from '../nanoclawClient';
-import { recordUsage, formatCostReport, maybeWarnBudget, getCostSummary } from '../llmUsage';
+import { recordUsage, formatCostReport, maybeWarnBudget, getCostSummary, getMonitorCostSummary } from '../llmUsage';
 
 // 15:00 em São Paulo (fora do horário de silêncio) e 23:30 em São Paulo (dentro)
 const DAYTIME = new Date('2026-12-20T18:00:00Z');
@@ -40,6 +40,8 @@ describe('recordUsage', () => {
         cache_creation_input_tokens: 200,
         cache_read_input_tokens: 3000,
         stop_reason: 'end_turn',
+        web_search_requests: 0,
+        web_fetch_requests: 0,
         cost_usd: 0.0078,
       },
     });
@@ -50,10 +52,17 @@ describe('/custo', () => {
   it('AC9: mostra hoje, mês, conversas e % do teto padrão de US$50, no formato ternário', async () => {
     (prisma.llmUsage.aggregate as any)
       .mockResolvedValueOnce({ _sum: { cost_usd: 0.12 } })
-      .mockResolvedValueOnce({ _sum: { cost_usd: 10 } });
-    (prisma.llmUsage.groupBy as any).mockResolvedValue([{ conversation_id: 'a' }, { conversation_id: 'b' }]);
+      .mockResolvedValueOnce({ _sum: { cost_usd: 10 } })
+      .mockResolvedValueOnce({ _sum: { cost_usd: 0.05 } })
+      .mockResolvedValueOnce({ _sum: { cost_usd: 1.5, web_search_requests: 42 } });
+    (prisma.llmUsage.groupBy as any)
+      .mockResolvedValueOnce([{ conversation_id: 'a' }, { conversation_id: 'b' }])
+      .mockResolvedValueOnce([{ conversation_id: 'monitor:1' }]);
 
     const text = await formatCostReport(DAYTIME);
+    expect(text).toContain(
+      'Monitor de preços (já incluído acima): hoje US$ 0,05, mês US$ 1,50 de US$ 10,00, 1 checagem(ns) e 42 busca(s) na web'
+    );
 
     expect(text).toContain('Entendi');
     expect(text).toContain('Hoje: US$ 0,12');
@@ -113,5 +122,41 @@ describe('aviso de 80% do teto', () => {
   it('erro no aviso não derruba quem chamou', async () => {
     (prisma.llmUsage.aggregate as any).mockRejectedValue(new Error('db fora'));
     await expect(maybeWarnBudget('5511', DAYTIME)).resolves.toBe(false);
+  });
+});
+
+describe('custo do monitor de preços', () => {
+  it('soma só as conversas monitor:* e respeita PRICE_MONITOR_MONTHLY_BUDGET_USD', async () => {
+    process.env.PRICE_MONITOR_MONTHLY_BUDGET_USD = '4';
+    (prisma.llmUsage.aggregate as any)
+      .mockResolvedValueOnce({ _sum: { cost_usd: 0.2 } })
+      .mockResolvedValueOnce({ _sum: { cost_usd: 3, web_search_requests: 9 } });
+    (prisma.llmUsage.groupBy as any).mockResolvedValueOnce([{ conversation_id: 'monitor:x' }, { conversation_id: 'monitor:y' }]);
+    const m = await getMonitorCostSummary(DAYTIME);
+    expect(m).toEqual({ todayUsd: 0.2, monthUsd: 3, monthSearches: 9, runs: 2, budgetUsd: 4 });
+    const where = (prisma.llmUsage.aggregate as any).mock.calls[0][0].where;
+    expect(where.conversation_id).toEqual({ startsWith: 'monitor:' });
+    delete process.env.PRICE_MONITOR_MONTHLY_BUDGET_USD;
+  });
+
+  it('o número de conversas do /custo não conta as checagens do monitor', async () => {
+    (prisma.llmUsage.aggregate as any).mockResolvedValue({ _sum: { cost_usd: 0 } });
+    (prisma.llmUsage.groupBy as any).mockResolvedValue([]);
+    await getCostSummary(DAYTIME);
+    const where = (prisma.llmUsage.groupBy as any).mock.calls[0][0].where;
+    expect(where.NOT).toEqual({ conversation_id: { startsWith: 'monitor:' } });
+  });
+
+  it('recordUsage grava as buscas na web e soma US$ 0,01 por busca', async () => {
+    const cost = await recordUsage({
+      conversationId: 'monitor:1',
+      model: 'claude-sonnet-5-6',
+      usage: { input_tokens: 0, output_tokens: 0, server_tool_use: { web_search_requests: 3, web_fetch_requests: 2 } },
+      stopReason: 'end_turn',
+    });
+    expect(cost).toBe(0.03);
+    const data = (prisma.llmUsage.create as any).mock.calls[0][0].data;
+    expect(data.web_search_requests).toBe(3);
+    expect(data.web_fetch_requests).toBe(2);
   });
 });
