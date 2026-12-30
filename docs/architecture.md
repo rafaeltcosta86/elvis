@@ -86,6 +86,15 @@ Substitui o desenho do M5 (regex + Groq com uma intenção por mensagem).
   `lib/llmPricing.ts`). `/custo` mostra hoje, mês, conversas e % do teto (`LLM_MONTHLY_BUDGET_USD`, padrão 50);
   um aviso por mês no WhatsApp ao passar de 80%, fora do horário de silêncio. O teto real é o limite de gasto
   do workspace no Console da Anthropic.
+- **Monitor de preços** (`lib/priceMonitor.ts`, decisão do dono em 30/12/2026): itens em `PriceWatchItem`,
+  criados pelo cérebro com `vigiar_produto` só a partir da mensagem do dono (`comesFromOwner`). Uma checagem por
+  dia (`PRICE_MONITOR_CRON`, padrão 08:42), numa fila BullMQ própria (`price-monitor`) consumida pela api, e
+  `/monitor agora`. Cada item é uma chamada à Messages API com `web_search_20260318` e `web_fetch_20260318`
+  (3 usos cada, sem ferramentas do Elvis); preço só conta se a URL da oferta foi aberta com `web_fetch` na mesma
+  checagem. Aviso no WhatsApp só ao dono e só com novidade (até 10% acima do alvo, disponível, mais barato que o
+  último aviso). Custo em `LlmUsage` com `conversation_id` `monitor:<execução>` e buscas a US$ 0,01; tetos
+  `PRICE_MONITOR_MAX_RUN_USD` (0,50) e `PRICE_MONITOR_MONTHLY_BUDGET_USD` (10), e parada se o total do mês
+  passar de 90% de `LLM_MONTHLY_BUDGET_USD`. `/custo` e `/monitor` mostram o gasto.
 - **Modo simples:** sem `ANTHROPIC_API_KEY`, ou com erro da API antes de qualquer ação, o Groq responde e a
   mensagem ganha "⚠️ Cérebro novo indisponível agora; usei o modo simples.". O código do Groq fica até o
   cérebro novo estabilizar (remoção em issue própria).

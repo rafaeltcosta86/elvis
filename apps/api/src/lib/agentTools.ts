@@ -23,7 +23,9 @@ import {
   resolveMessageContact,
 } from './approvalGate';
 import { VaultPathError } from '@elvis/shared';
+import { addWatchItem, listActiveItems, stopWatching, MAX_ACTIVE_ITEMS, scheduleLabel } from './priceMonitor';
 import {
+  comesFromOwner,
   searchVault,
   readVaultNote,
   addOwnerNote,
@@ -190,6 +192,20 @@ export const AGENT_TOOLS: Anthropic.Beta.BetaTool[] = [
       prazo: nullableStr('Data YYYY-MM-DD (São Paulo) em que o dono precisa do resultado, ou null.'),
     }
   ),
+  tool(
+    'vigiar_produto',
+    'Põe um produto no monitor de preços, que checa todo dia e avisa o dono quando o preço chega perto do alvo. ' +
+      'Só quando o dono pedir NESTA mensagem. Cada item custa algumas buscas na web por dia; o monitor tem teto de gasto.',
+    {
+      nome: str('O produto nas palavras do dono, com marca, versão e tamanho que ele disse.'),
+      alvo_brl: { type: 'number', description: 'Preço alvo em reais, ex.: 250.' },
+      observacoes: nullableStr('O que o dono disse para considerar ou ignorar (versão, cor, lojas), ou null.'),
+    }
+  ),
+  tool('listar_monitor', 'Lista os produtos do monitor de preços, com id, alvo e o menor preço já conferido.'),
+  tool('parar_de_vigiar', 'Tira um produto do monitor de preços. Pegue o id com listar_monitor.', {
+    id: str('Id do item (os 8 primeiros caracteres bastam).'),
+  }),
 ];
 
 // ── Validação dos argumentos (sempre, mesmo com strict) ──
@@ -248,6 +264,15 @@ const SCHEMAS = {
       prazo: isoDate.nullable(),
     })
     .strict(),
+  vigiar_produto: z
+    .object({
+      nome: z.string().trim().min(2).max(200),
+      alvo_brl: z.number().positive().max(1_000_000),
+      observacoes: z.string().trim().max(500).nullable(),
+    })
+    .strict(),
+  listar_monitor: z.object({}).strict(),
+  parar_de_vigiar: z.object({ id: z.string().trim().min(4).max(64) }).strict(),
 } as const;
 
 type ToolName = keyof typeof SCHEMAS;
@@ -347,7 +372,53 @@ const vaultHandlers = {
   },
 };
 
+const monitorHandlers = {
+  async vigiar_produto(args: Args<'vigiar_produto'>, ctx: ToolContext): Promise<ToolOutcome> {
+    // O item nasce só de pedido do dono nesta mensagem: nada de texto vindo de e-mail, nota ou outra ferramenta.
+    if (!comesFromOwner(args.nome, ctx.ownerMessage)) {
+      return fail('O nome do produto precisa vir da mensagem do dono. Pergunte a ele qual produto vigiar.');
+    }
+    const result = await addWatchItem({ nome: args.nome, alvo_brl: args.alvo_brl, observacoes: args.observacoes });
+    if (!result.ok) return fail(result.reason);
+    await audit('monitor.item_added', 'PriceWatchItem', result.item.id, `Item no monitor: ${args.nome} (alvo R$ ${args.alvo_brl})`);
+    return ok({
+      status: 'vigiando',
+      id: result.item.id.slice(0, 8),
+      nome: result.item.name,
+      alvo_brl: args.alvo_brl,
+      proxima_checagem: `todo dia às ${scheduleLabel()}; o dono pode usar /monitor agora para checar já`,
+      limite: `até ${MAX_ACTIVE_ITEMS} itens; o gasto aparece em /custo e /monitor`,
+    });
+  },
+  async listar_monitor(): Promise<ToolOutcome> {
+    const items = await listActiveItems();
+    return ok(
+      items.map((i) => ({
+        id: i.id.slice(0, 8),
+        nome: i.name,
+        alvo_brl: Number(i.target_brl),
+        observacoes: i.notes,
+        menor_conferido_brl: i.last_best_price_brl === null ? null : Number(i.last_best_price_brl),
+        loja: i.last_best_store,
+        checado_em: localIso(i.last_checked_at),
+      }))
+    );
+  },
+  async parar_de_vigiar(args: Args<'parar_de_vigiar'>): Promise<ToolOutcome> {
+    const items = await listActiveItems();
+    const matches = items.filter((i) => i.id.startsWith(args.id));
+    if (matches.length !== 1) {
+      return fail(matches.length ? 'Mais de um item com esse id: use mais caracteres.' : 'Item não encontrado no monitor. Use listar_monitor.');
+    }
+    const item = await stopWatching(matches[0].id);
+    if (!item) return fail('Item não encontrado no monitor.');
+    await audit('monitor.item_removed', 'PriceWatchItem', item.id, `Item saiu do monitor: ${item.name}`);
+    return ok({ status: 'parou_de_vigiar', nome: item.name });
+  },
+};
+
 const handlers: { [N in ToolName]: (args: Args<N>, ctx: ToolContext) => Promise<ToolOutcome> } = {
+  ...monitorHandlers,
   async listar_tarefas() {
     const tasks = await prisma.task.findMany({
       where: { status: { in: ['PENDING', 'IN_PROGRESS'] } },

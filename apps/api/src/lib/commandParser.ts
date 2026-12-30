@@ -17,6 +17,8 @@ export type Intent =
   | 'DESCRIBE_COMMAND'
   | 'COST'
   | 'STATUS'
+  | 'MONITOR'
+  | 'MONITOR_RUN'
   | 'UNKNOWN';
 
 export interface ParsedCommand {
@@ -45,6 +47,8 @@ export const COMMAND_REGISTRY = [
   { name: '/menos-proativo', desc: 'Diminui a proatividade do Elvis' },
   { name: '/corrigir', desc: 'Reseta suas preferências aprendidas' },
   { name: '/custo', desc: 'Gasto do cérebro com Claude: hoje, no mês e % do teto' },
+  { name: '/monitor', desc: 'Monitor de preços: itens vigiados, últimos preços e gasto do mês' },
+  { name: '/monitor agora', desc: 'Checa os preços dos itens vigiados agora (tem custo)' },
   { name: '/status', desc: 'Cofre do Obsidian: última sincronização e espelho para o Claude Duet' },
   { name: '/confirmar', desc: 'Confirma uma ação pendente', usage: '/confirmar <id>' },
   { name: '/cancelar', desc: 'Cancela uma ação pendente', usage: '/cancelar <id>' },
@@ -131,6 +135,14 @@ export function parseCommand(text: string): ParsedCommand {
   // /custo
   if (/^\/custo$/i.test(trimmed)) {
     return { intent: 'COST' };
+  }
+
+  // /monitor e /monitor agora
+  if (/^\/monitor\s+agora$/i.test(trimmed)) {
+    return { intent: 'MONITOR_RUN' };
+  }
+  if (/^\/monitor$/i.test(trimmed)) {
+    return { intent: 'MONITOR' };
   }
 
   // /status

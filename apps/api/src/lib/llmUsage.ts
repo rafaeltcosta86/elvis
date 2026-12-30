@@ -35,6 +35,8 @@ export async function recordUsage(params: {
       cache_creation_input_tokens: usage.cache_creation_input_tokens ?? 0,
       cache_read_input_tokens: usage.cache_read_input_tokens ?? 0,
       stop_reason: stopReason,
+      web_search_requests: usage.server_tool_use?.web_search_requests ?? 0,
+      web_fetch_requests: usage.server_tool_use?.web_fetch_requests ?? 0,
       cost_usd: cost,
     },
   });
@@ -60,12 +62,52 @@ export interface CostSummary {
   percentOfBudget: number;
 }
 
+/** Conversas do monitor de preços gravam conversation_id com este prefixo (um por execução). */
+export const MONITOR_CONVERSATION_PREFIX = 'monitor:';
+
+export function monitorMonthlyBudgetUsd(): number {
+  const value = Number(process.env.PRICE_MONITOR_MONTHLY_BUDGET_USD);
+  return Number.isFinite(value) && value > 0 ? value : 10;
+}
+
+export interface MonitorCostSummary {
+  todayUsd: number;
+  monthUsd: number;
+  monthSearches: number;
+  runs: number;
+  budgetUsd: number;
+}
+
+/** Gasto do monitor de preços (parte do gasto total): hoje, no mês, buscas na web e execuções. */
+export async function getMonitorCostSummary(now: Date = new Date()): Promise<MonitorCostSummary> {
+  const { dayStart, monthStart } = periodStarts(now);
+  const monitor = { conversation_id: { startsWith: MONITOR_CONVERSATION_PREFIX } };
+  const [today, month, runs] = await Promise.all([
+    prisma.llmUsage.aggregate({ _sum: { cost_usd: true }, where: { ...monitor, created_at: { gte: dayStart } } }),
+    prisma.llmUsage.aggregate({
+      _sum: { cost_usd: true, web_search_requests: true },
+      where: { ...monitor, created_at: { gte: monthStart } },
+    }),
+    prisma.llmUsage.groupBy({ by: ['conversation_id'], where: { ...monitor, created_at: { gte: monthStart } } }),
+  ]);
+  return {
+    todayUsd: Number(today._sum.cost_usd ?? 0),
+    monthUsd: Number(month._sum.cost_usd ?? 0),
+    monthSearches: Number(month._sum.web_search_requests ?? 0),
+    runs: runs.length,
+    budgetUsd: monitorMonthlyBudgetUsd(),
+  };
+}
+
 export async function getCostSummary(now: Date = new Date()): Promise<CostSummary> {
   const { dayStart, monthStart } = periodStarts(now);
   const [today, month, conversations] = await Promise.all([
     prisma.llmUsage.aggregate({ _sum: { cost_usd: true }, where: { created_at: { gte: dayStart } } }),
     prisma.llmUsage.aggregate({ _sum: { cost_usd: true }, where: { created_at: { gte: monthStart } } }),
-    prisma.llmUsage.groupBy({ by: ['conversation_id'], where: { created_at: { gte: monthStart } } }),
+    prisma.llmUsage.groupBy({
+      by: ['conversation_id'],
+      where: { created_at: { gte: monthStart }, NOT: { conversation_id: { startsWith: MONITOR_CONVERSATION_PREFIX } } },
+    }),
   ]);
   const todayUsd = Number(today._sum.cost_usd ?? 0);
   const monthUsd = Number(month._sum.cost_usd ?? 0);
@@ -79,13 +121,13 @@ export async function getCostSummary(now: Date = new Date()): Promise<CostSummar
   };
 }
 
-function usd(value: number): string {
+export function usd(value: number): string {
   return `US$ ${value.toFixed(2).replace('.', ',')}`;
 }
 
 /** Texto do /custo, no contrato ternário. */
 export async function formatCostReport(now: Date = new Date()): Promise<string> {
-  const s = await getCostSummary(now);
+  const [s, m] = await Promise.all([getCostSummary(now), getMonitorCostSummary(now)]);
   const pct = Math.round(s.percentOfBudget);
   const next =
     s.percentOfBudget >= WARN_RATIO * 100
@@ -95,7 +137,9 @@ export async function formatCostReport(now: Date = new Date()): Promise<string> 
     `💰 Entendi: você quer ver o gasto do cérebro com Claude.\n\n` +
     `Hoje: ${usd(s.todayUsd)}\n` +
     `Este mês: ${usd(s.monthUsd)} (${pct}% do teto de ${usd(s.budgetUsd)})\n` +
-    `Conversas no mês: ${s.conversations}\n\n` +
+    `Conversas no mês: ${s.conversations}\n` +
+    `Monitor de preços (já incluído acima): hoje ${usd(m.todayUsd)}, mês ${usd(m.monthUsd)} de ${usd(m.budgetUsd)}, ` +
+    `${m.runs} checagem(ns) e ${m.monthSearches} busca(s) na web\n\n` +
     next
   );
 }

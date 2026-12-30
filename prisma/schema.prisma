@@ -166,8 +166,29 @@ model LlmUsage {
   cache_creation_input_tokens Int      @default(0)
   cache_read_input_tokens     Int      @default(0)
   stop_reason                 String?
+  web_search_requests         Int      @default(0)
+  web_fetch_requests          Int      @default(0)
   cost_usd                    Decimal  @db.Decimal(12, 6)
 
   @@index([created_at])
   @@index([conversation_id])
+}
+
+/// Monitor de preços (Elvis vigia sozinho): itens que o dono pediu para vigiar.
+model PriceWatchItem {
+  id                   String    @id @default(uuid())
+  created_at           DateTime  @default(now())
+  updated_at           DateTime  @updatedAt
+  name                 String
+  target_brl           Decimal   @db.Decimal(12, 2)
+  notes                String?
+  active               Boolean   @default(true)
+  last_checked_at      DateTime?
+  last_best_price_brl  Decimal?  @db.Decimal(12, 2)
+  last_best_store      String?
+  last_best_url        String?
+  last_alert_at        DateTime?
+  last_alert_price_brl Decimal?  @db.Decimal(12, 2)
+
+  @@index([active])
 }
