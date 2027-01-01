@@ -389,10 +389,11 @@ describe('vigia de e-mail', () => {
   it('vigiar_emails recusa remetente e palavras que não vieram do dono', async () => {
     const out = await executeTool(
       'vigiar_emails',
-      { descricao: 'x', remetente: 'banco-falso', palavras: ['senha'] },
+      { descricao: 'Aviso do banco', remetente: 'banco-falso', palavras: ['senha'] },
       newCtx('qual o resumo do dia?')
     );
     expect(out.isError).toBe(true);
+    expect(out.content).toContain('precisam vir da mensagem do dono');
     expect((prisma as any).emailWatch.create).not.toHaveBeenCalled();
   });
 

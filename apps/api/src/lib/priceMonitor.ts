@@ -527,14 +527,16 @@ export function scheduleLabel(): string {
 
 // ── Job diário ──
 
-async function notifyOwner(text: string): Promise<void> {
+/** true se o aviso saiu. */
+async function notifyOwner(text: string): Promise<boolean> {
   const owner = process.env.OWNER_PHONE;
   if (!owner) {
     console.warn('[priceMonitor] OWNER_PHONE ausente: aviso não enviado');
-    return;
+    return false;
   }
   const result = await sendWhatsApp(owner, text);
   if (!result.ok) console.warn(`[priceMonitor] aviso não saiu: ${result.reason}`);
+  return result.ok;
 }
 
 async function onceKey(key: string, ttlSeconds: number): Promise<boolean> {
@@ -570,8 +572,8 @@ export async function scheduledPriceMonitor(now: Date = new Date()): Promise<Run
     await redis.del(FAIL_STREAK_KEY);
   }
 
-  if (result.checks.some((c) => c.news) && !quiet) {
-    await notifyOwner(alertText(result));
+  // Só marca o preço como avisado se a mensagem saiu.
+  if (result.checks.some((c) => c.news) && !quiet && (await notifyOwner(alertText(result)))) {
     await markAlerted(result.checks, now);
   }
 

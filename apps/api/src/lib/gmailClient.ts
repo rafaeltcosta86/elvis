@@ -73,14 +73,25 @@ async function listTodayEmails(gmail: any): Promise<NormalizedEmail[]> {
 }
 
 async function searchEmails(gmail: any, query: string, maxResults: number): Promise<NormalizedEmail[]> {
-  const listRes = await gmail.users.messages.list({ userId: 'me', q: query, maxResults });
-  const messages: Array<{ id: string }> = listRes.data.messages ?? [];
-  if (messages.length === 0) return [];
+  // Segue as páginas até maxResults, para uma rajada de e-mails não esconder os mais antigos.
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+    const listRes = await gmail.users.messages.list({
+      userId: 'me',
+      q: query,
+      maxResults: Math.min(100, maxResults - ids.length),
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const m of (listRes.data.messages ?? []) as Array<{ id: string }>) ids.push(m.id);
+    pageToken = listRes.data.nextPageToken ?? undefined;
+  } while (pageToken && ids.length < maxResults);
+  if (ids.length === 0) return [];
   const emails = await Promise.all(
-    messages.map((msg) =>
+    ids.map((id) =>
       gmail.users.messages.get({
         userId: 'me',
-        id: msg.id,
+        id,
         format: 'metadata',
         metadataHeaders: ['From', 'Subject', 'Date', 'In-Reply-To'],
       })
@@ -99,9 +110,11 @@ function normalizeGmailMessage(data: any): NormalizedEmail {
   const date = getHeader('Date');
   const inReplyTo = getHeader('In-Reply-To');
 
+  const name = /^(.*?)\s*<.+>$/.exec(from)?.[1]?.replace(/^"|"$/g, '').trim();
   return {
     id: data.id,
     from: extractEmail(from),
+    ...(name ? { fromName: name } : {}),
     subject,
     receivedAt: date ? new Date(date).toISOString() : '',
     isReply: !!inReplyTo,

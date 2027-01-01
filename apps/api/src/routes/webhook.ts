@@ -523,12 +523,12 @@ async function handleIncomingWhatsApp(
           if (emails.status === 'gmail_error') {
             await sendWhatsApp(sender_id, `⚠️ Entendi: não consegui ler o Gmail para os vigias de e-mail (${emails.error}).\n\n👉 Próximo passo: renove a autorização do Gmail no servidor.`);
           } else if (emails.hits.length) {
-            await sendWhatsApp(sender_id, emailAlertText(emails.hits));
-            await markSeen(emails.hits);
+            const sent = await sendWhatsApp(sender_id, emailAlertText(emails.hits));
+            if (sent.ok) await markSeen(emails.hits);
           }
           const result = await runPriceMonitor();
-          await markAlerted(result.checks);
-          await sendWhatsApp(sender_id, runReportText(result));
+          const report = await sendWhatsApp(sender_id, runReportText(result));
+          if (report.ok) await markAlerted(result.checks);
         })()
           .catch(async (err) => {
             console.error('[priceMonitor] /monitor agora falhou:', sanitizeError(err));

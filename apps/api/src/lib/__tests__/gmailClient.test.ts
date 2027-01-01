@@ -204,6 +204,18 @@ describe('gmailClient.searchEmails', () => {
     const emails = await client.searchEmails('from:(loja) newer_than:3d', 5);
     expect(mockMessagesList).toHaveBeenCalledWith({ userId: 'me', q: 'from:(loja) newer_than:3d', maxResults: 5 });
     expect(mockMessagesGet.mock.calls[0][0].format).toBe('metadata');
-    expect(emails[0]).toMatchObject({ id: 'm1', from: 'a@loja.com', subject: 'Oferta' });
+    expect(emails[0]).toMatchObject({ id: 'm1', from: 'a@loja.com', fromName: 'Loja', subject: 'Oferta' });
+  });
+
+  it('segue as páginas do Gmail até o limite pedido', async () => {
+    (getTokenForProvider as any).mockResolvedValue(JSON.stringify({ access_token: 'a', refresh_token: 'r', expiry_date: 1 }));
+    mockMessagesList
+      .mockResolvedValueOnce({ data: { messages: [{ id: 'a' }, { id: 'b' }], nextPageToken: 'p2' } })
+      .mockResolvedValueOnce({ data: { messages: [{ id: 'c' }] } });
+    mockMessagesGet.mockImplementation(async ({ id }: any) => ({ data: { id, payload: { headers: [] } } }));
+    const client = await createGmailClient();
+    const emails = await client.searchEmails('q', 50);
+    expect(emails.map((e) => e.id)).toEqual(['a', 'b', 'c']);
+    expect(mockMessagesList.mock.calls.at(-1)?.[0]).toMatchObject({ pageToken: 'p2', maxResults: 48 });
   });
 });

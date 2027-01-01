@@ -22,7 +22,7 @@ const TIMEZONE = 'America/Sao_Paulo';
 export const MAX_ACTIVE_WATCHES = 10;
 const SEEN_TTL_SECONDS = 30 * 86400;
 const LOOKBACK = 'newer_than:3d';
-const MAX_RESULTS = 10;
+const MAX_RESULTS = 50;
 export const EMAIL_WATCH_STATE_KEY = 'emailwatch:state';
 const GMAIL_FAIL_ALERT_KEY = 'emailwatch:gmail-fail-alert';
 
@@ -67,7 +67,8 @@ function fold(text: string): string {
 
 /** Confere de novo, fora do Gmail, que o remetente bate (a busca do Gmail é ampla). */
 export function senderMatches(email: NormalizedEmail, sender: string): boolean {
-  return fold(email.from).includes(fold(sender));
+  const s = fold(sender);
+  return fold(email.from).includes(s) || fold(email.fromName ?? '').includes(s);
 }
 
 /** Assunto como informação: sem links, sem quebras, no máximo 150 caracteres. */
@@ -210,14 +211,16 @@ export function emailAlertText(hits: WatchHit[]): string {
   );
 }
 
-async function notifyOwner(text: string): Promise<void> {
+/** true se o aviso saiu. */
+async function notifyOwner(text: string): Promise<boolean> {
   const owner = process.env.OWNER_PHONE;
   if (!owner) {
     console.warn('[emailWatch] OWNER_PHONE ausente: aviso não enviado');
-    return;
+    return false;
   }
   const result = await sendWhatsApp(owner, text);
   if (!result.ok) console.warn(`[emailWatch] aviso não saiu: ${result.reason}`);
+  return result.ok;
 }
 
 /**
@@ -238,8 +241,8 @@ export async function scheduledEmailWatch(now: Date = new Date()): Promise<Email
     return result;
   }
   await redis.del(GMAIL_FAIL_ALERT_KEY).catch(() => undefined);
-  if (result.hits.length) {
-    await notifyOwner(emailAlertText(result.hits));
+  // Só marca como visto se o aviso saiu; senão tenta de novo na próxima hora.
+  if (result.hits.length && (await notifyOwner(emailAlertText(result.hits)))) {
     await markSeen(result.hits, now);
   }
   return result;

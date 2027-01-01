@@ -90,7 +90,7 @@ describe('checkEmailWatches', () => {
     searchEmails.mockResolvedValue([mail('m1'), mail('m2'), mail('m3', 'Outra Loja <x@outra.com>')]);
     (redis.get as any).mockImplementation(async (k: string) => (k.endsWith(':m2') ? '1' : null));
     const r = await checkEmailWatches(NOW);
-    expect(searchEmails).toHaveBeenCalledWith('from:(privalia) ("Insider") newer_than:3d', 10);
+    expect(searchEmails).toHaveBeenCalledWith('from:(privalia) ("Insider") newer_than:3d', 50);
     expect(r.status).toBe('ok');
     expect(r.hits[0].emails.map((e) => e.id)).toEqual(['m1']);
   });
@@ -115,6 +115,20 @@ describe('scheduledEmailWatch', () => {
     expect(text).not.toContain('https://');
     expect(text).toContain('02/01 às 09:00');
     expect(redis.set).toHaveBeenCalledWith('emailwatch:seen:w1:m1', '1', 'EX', expect.any(Number));
+  });
+
+  it('aceita o remetente pelo nome de exibição quando o endereço é de outro domínio', async () => {
+    searchEmails.mockResolvedValue([{ ...mail('m9', 'news@mail.vtex.com'), fromName: 'Privalia' }]);
+    const r = await checkEmailWatches(NOW);
+    expect(r.hits[0].emails.map((e) => e.id)).toEqual(['m9']);
+  });
+
+  it('se o aviso não sair, não marca como visto (tenta na próxima hora)', async () => {
+    searchEmails.mockResolvedValue([mail('m1')]);
+    (sendWhatsApp as any).mockResolvedValueOnce({ ok: false, reason: 'failed' });
+    await scheduledEmailWatch(NOW);
+    expect(redis.set).not.toHaveBeenCalledWith('emailwatch:seen:w1:m1', '1', 'EX', expect.any(Number));
+    expect(prisma.emailWatch.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: { last_alert_at: NOW } }));
   });
 
   it('nada novo, nada enviado', async () => {
