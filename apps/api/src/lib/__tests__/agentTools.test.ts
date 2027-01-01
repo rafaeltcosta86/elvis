@@ -397,6 +397,16 @@ describe('vigia de e-mail', () => {
     expect((prisma as any).emailWatch.create).not.toHaveBeenCalled();
   });
 
+  it('vigiar_emails recusa remetente que o dono não disse, mesmo com palavras repetidas', async () => {
+    const out = await executeTool(
+      'vigiar_emails',
+      { descricao: 'Campanha Insider', remetente: 'bancofalso', palavras: ['Insider', 'Insider', 'Insider'] },
+      newCtx('me avisa quando a Privalia mandar campanha da Insider')
+    );
+    expect(out.isError).toBe(true);
+    expect((prisma as any).emailWatch.create).not.toHaveBeenCalled();
+  });
+
   it('parar_de_vigiar também para um vigia de e-mail pelo id curto', async () => {
     const w = { id: 'eeee1111-aaaa', label: 'Campanha', sender: 'privalia', keywords: ['Insider'] };
     (prisma as any).priceWatchItem.findMany.mockResolvedValue([]);

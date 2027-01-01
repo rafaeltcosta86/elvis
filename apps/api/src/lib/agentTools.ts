@@ -410,8 +410,9 @@ const monitorHandlers = {
   },
   async vigiar_emails(args: Args<'vigiar_emails'>, ctx: ToolContext): Promise<ToolOutcome> {
     // Remetente e palavras só a partir do pedido do dono nesta mensagem.
-    const words = [args.remetente, ...args.palavras].join(' ');
-    if (!comesFromOwner(words, ctx.ownerMessage)) {
+    // Cada um conferido sozinho: palavras repetidas não podem compensar um remetente que o dono não disse.
+    const fromOwner = [args.remetente, ...args.palavras].every((w) => comesFromOwner(w, ctx.ownerMessage));
+    if (!fromOwner) {
       return fail('O remetente e as palavras precisam vir da mensagem do dono. Pergunte a ele o que vigiar.');
     }
     const result = await addEmailWatch(args);

@@ -76,6 +76,8 @@ export function safeSubject(subject: string): string {
   const plain = subject
     .replace(/https?:\/\/\S+/gi, '[link]')
     .replace(/www\.\S+/gi, '[link]')
+    // Domínio sem http (ex.: loja.com.br/oferta) também vira [link].
+    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|br|io|app|shop|store|co|me|info|site|online|link|ly)(?:\.[a-z]{2})?(?:\/\S*)?/gi, '[link]')
     .replace(/[*_~`]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

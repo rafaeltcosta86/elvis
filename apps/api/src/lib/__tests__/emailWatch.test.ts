@@ -69,6 +69,8 @@ describe('limpeza da entrada', () => {
 
   it('assunto vai sem link e cortado', () => {
     expect(safeSubject('Veja https://x.co/a já')).toBe('Veja [link] já');
+    expect(safeSubject('Insider: ofertas.com.br/pague já')).toBe('Insider: [link] já');
+    expect(safeSubject('Insider até 60% off')).toBe('Insider até 60% off');
     expect(safeSubject('a'.repeat(200))).toHaveLength(148);
   });
 
