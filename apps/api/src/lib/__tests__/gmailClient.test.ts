@@ -192,3 +192,18 @@ describe('gmailClient', () => {
     });
   });
 });
+
+describe('gmailClient.searchEmails', () => {
+  it('busca com a consulta dada e devolve só cabeçalhos e trecho', async () => {
+    (getTokenForProvider as any).mockResolvedValue(JSON.stringify({ access_token: 'a', refresh_token: 'r', expiry_date: 1 }));
+    mockMessagesList.mockResolvedValue({ data: { messages: [{ id: 'm1' }] } });
+    mockMessagesGet.mockResolvedValue({
+      data: { id: 'm1', snippet: 'oi', payload: { headers: [{ name: 'From', value: 'Loja <a@loja.com>' }, { name: 'Subject', value: 'Oferta' }] } },
+    });
+    const client = await createGmailClient();
+    const emails = await client.searchEmails('from:(loja) newer_than:3d', 5);
+    expect(mockMessagesList).toHaveBeenCalledWith({ userId: 'me', q: 'from:(loja) newer_than:3d', maxResults: 5 });
+    expect(mockMessagesGet.mock.calls[0][0].format).toBe('metadata');
+    expect(emails[0]).toMatchObject({ id: 'm1', from: 'a@loja.com', subject: 'Oferta' });
+  });
+});

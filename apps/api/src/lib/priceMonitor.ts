@@ -16,6 +16,7 @@ import {
   MONITOR_CONVERSATION_PREFIX,
 } from './llmUsage';
 import { sanitizeError } from './logger';
+import { formatEmailWatchLines } from './emailWatch';
 
 /**
  * Monitor de preços: o Elvis vigia sozinho os produtos que o dono pediu (decisão do dono em 30/12/2026).
@@ -499,7 +500,7 @@ export function runReportText(r: RunResult): string {
 
 /** /monitor: lista, últimos preços e gasto do mês. */
 export async function formatMonitorList(now: Date = new Date()): Promise<string> {
-  const [items, cost] = await Promise.all([listActiveItems(), getMonitorCostSummary(now)]);
+  const [items, cost, emailLines] = await Promise.all([listActiveItems(), getMonitorCostSummary(now), formatEmailWatchLines()]);
   const lines = items.map((i) => {
     const last = num(i.last_best_price_brl);
     const seen =
@@ -514,6 +515,7 @@ export async function formatMonitorList(now: Date = new Date()): Promise<string>
     (lines.length ? lines.join('\n') : 'A lista está vazia.') +
     `\n\nGasto do monitor: hoje ${usd(cost.todayUsd)}, mês ${usd(cost.monthUsd)} de ${usd(cost.budgetUsd)} ` +
     `(${cost.runs} checagem(ns), ${cost.monthSearches} busca(s) na web).\n\n` +
+    `${emailLines}\n\n` +
     `👉 Próximo passo: a checagem roda todo dia às ${scheduleLabel()}. "vigia <produto> até R$ <alvo>" adiciona; /monitor agora checa já.`
   );
 }

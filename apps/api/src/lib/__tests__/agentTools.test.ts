@@ -8,6 +8,7 @@ vi.mock('../prisma', () => ({
     task: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     reminder: { create: vi.fn() },
     priceWatchItem: { findMany: vi.fn(), count: vi.fn(), create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+    emailWatch: { findMany: vi.fn().mockResolvedValue([]), count: vi.fn(), create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     communication: { create: vi.fn() },
     auditLog: { create: vi.fn(), update: vi.fn(), delete: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
   },
@@ -69,6 +70,7 @@ describe('definição das ferramentas', () => {
         "anotar_no_cofre",
         "delegar_ao_duet",
         "vigiar_produto",
+        "vigiar_emails",
         "listar_monitor",
         "parar_de_vigiar",
       ]
@@ -365,5 +367,42 @@ describe('monitor de preços', () => {
     const out = await executeTool('parar_de_vigiar', { id: 'abcd1234' }, newCtx());
     expect(out.isError).toBe(false);
     expect((prisma as any).priceWatchItem.update).toHaveBeenCalledWith({ where: { id: 'abcd1234-ffff' }, data: { active: false } });
+  });
+});
+
+describe('vigia de e-mail', () => {
+  it('vigiar_emails cria o vigia com remetente e palavras da mensagem do dono', async () => {
+    (prisma as any).emailWatch.count.mockResolvedValue(0);
+    (prisma as any).emailWatch.create.mockImplementation(async ({ data }: any) => ({ id: 'eeee1111-aaaa', ...data }));
+    const out = await executeTool(
+      'vigiar_emails',
+      { descricao: 'Campanha Insider na Privalia', remetente: 'privalia', palavras: ['Insider'] },
+      newCtx('me avisa quando a Privalia mandar campanha da Insider')
+    );
+    expect(out.isError).toBe(false);
+    expect((prisma as any).emailWatch.create).toHaveBeenCalledWith({
+      data: { label: 'Campanha Insider na Privalia', sender: 'privalia', keywords: ['Insider'] },
+    });
+    expect(JSON.parse(out.content)).toMatchObject({ status: 'vigiando', id: 'eeee1111' });
+  });
+
+  it('vigiar_emails recusa remetente e palavras que não vieram do dono', async () => {
+    const out = await executeTool(
+      'vigiar_emails',
+      { descricao: 'x', remetente: 'banco-falso', palavras: ['senha'] },
+      newCtx('qual o resumo do dia?')
+    );
+    expect(out.isError).toBe(true);
+    expect((prisma as any).emailWatch.create).not.toHaveBeenCalled();
+  });
+
+  it('parar_de_vigiar também para um vigia de e-mail pelo id curto', async () => {
+    const w = { id: 'eeee1111-aaaa', label: 'Campanha', sender: 'privalia', keywords: ['Insider'] };
+    (prisma as any).priceWatchItem.findMany.mockResolvedValue([]);
+    (prisma as any).emailWatch.findMany.mockResolvedValue([w]);
+    (prisma as any).emailWatch.findFirst.mockResolvedValue(w);
+    const out = await executeTool('parar_de_vigiar', { id: 'eeee1111' }, newCtx());
+    expect(out.isError).toBe(false);
+    expect((prisma as any).emailWatch.update).toHaveBeenCalledWith({ where: { id: 'eeee1111-aaaa' }, data: { active: false } });
   });
 });

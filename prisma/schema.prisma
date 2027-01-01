@@ -192,3 +192,18 @@ model PriceWatchItem {
 
   @@index([active])
 }
+
+/// Vigia de e-mail: avisa o dono no WhatsApp quando chega no Gmail um e-mail de um remetente com certas palavras.
+model EmailWatch {
+  id              String    @id @default(uuid())
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  label           String
+  sender          String
+  keywords        String[]
+  active          Boolean   @default(true)
+  last_checked_at DateTime?
+  last_alert_at   DateTime?
+
+  @@index([active])
+}

@@ -4,6 +4,8 @@ import type { NormalizedEmail } from './types/email';
 
 interface GmailClient {
   listTodayEmails(): Promise<NormalizedEmail[]>;
+  /** Só leitura: busca com a sintaxe do Gmail e devolve remetente, assunto, data e trecho (sem corpo). */
+  searchEmails(query: string, maxResults?: number): Promise<NormalizedEmail[]>;
   sendEmail(to: string, subject: string, body: string): Promise<void>;
 }
 
@@ -34,6 +36,7 @@ export async function createGmailClient(): Promise<GmailClient> {
 
   return {
     listTodayEmails: () => listTodayEmails(gmail),
+    searchEmails: (query, maxResults = 10) => searchEmails(gmail, query, maxResults),
     sendEmail: (to, subject, body) => sendEmailViaGmail(gmail, to, subject, body),
   };
 }
@@ -66,6 +69,23 @@ async function listTodayEmails(gmail: any): Promise<NormalizedEmail[]> {
     )
   );
 
+  return emails.map((res) => normalizeGmailMessage(res.data));
+}
+
+async function searchEmails(gmail: any, query: string, maxResults: number): Promise<NormalizedEmail[]> {
+  const listRes = await gmail.users.messages.list({ userId: 'me', q: query, maxResults });
+  const messages: Array<{ id: string }> = listRes.data.messages ?? [];
+  if (messages.length === 0) return [];
+  const emails = await Promise.all(
+    messages.map((msg) =>
+      gmail.users.messages.get({
+        userId: 'me',
+        id: msg.id,
+        format: 'metadata',
+        metadataHeaders: ['From', 'Subject', 'Date', 'In-Reply-To'],
+      })
+    )
+  );
   return emails.map((res) => normalizeGmailMessage(res.data));
 }
 

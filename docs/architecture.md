@@ -95,6 +95,12 @@ Substitui o desenho do M5 (regex + Groq com uma intenção por mensagem).
   último aviso). Custo em `LlmUsage` com `conversation_id` `monitor:<execução>` e buscas a US$ 0,01; tetos
   `PRICE_MONITOR_MAX_RUN_USD` (0,50) e `PRICE_MONITOR_MONTHLY_BUDGET_USD` (10), e parada se o total do mês
   passar de 90% de `LLM_MONTHLY_BUDGET_USD`. `/custo` e `/monitor` mostram o gasto.
+- **Vigia de e-mail** (`lib/emailWatch.ts`, pedido do dono em 01/01/2027): vigias em `EmailWatch` (remetente +
+  até 5 palavras), criados com `vigiar_emails` só a partir da mensagem do dono. De hora em hora, das 7h às 22h
+  (`EMAIL_WATCH_CRON`, na fila `price-monitor`), busca no Gmail (`gmail.readonly`, só cabeçalhos e trecho) por
+  `from:(remetente) ("palavra" OR ...) newer_than:3d`, confere o remetente de novo e avisa o dono uma vez por e-mail
+  (Redis, 30 dias), com o assunto sem links. Sem custo de API da Anthropic. Sem acesso ao Gmail, avisa uma vez por
+  dia com o passo para renovar o token. `/monitor` mostra os vigias e o último estado do Gmail.
 - **Modo simples:** sem `ANTHROPIC_API_KEY`, ou com erro da API antes de qualquer ação, o Groq responde e a
   mensagem ganha "⚠️ Cérebro novo indisponível agora; usei o modo simples.". O código do Groq fica até o
   cérebro novo estabilizar (remoção em issue própria).

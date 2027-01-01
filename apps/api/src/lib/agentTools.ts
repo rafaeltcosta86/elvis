@@ -24,6 +24,7 @@ import {
 } from './approvalGate';
 import { VaultPathError } from '@elvis/shared';
 import { addWatchItem, listActiveItems, stopWatching, MAX_ACTIVE_ITEMS, scheduleLabel } from './priceMonitor';
+import { addEmailWatch, listActiveWatches, stopEmailWatch } from './emailWatch';
 import {
   comesFromOwner,
   searchVault,
@@ -202,9 +203,19 @@ export const AGENT_TOOLS: Anthropic.Beta.BetaTool[] = [
       observacoes: nullableStr('O que o dono disse para considerar ou ignorar (versão, cor, lojas), ou null.'),
     }
   ),
-  tool('listar_monitor', 'Lista os produtos do monitor de preços, com id, alvo e o menor preço já conferido.'),
-  tool('parar_de_vigiar', 'Tira um produto do monitor de preços. Pegue o id com listar_monitor.', {
-    id: str('Id do item (os 8 primeiros caracteres bastam).'),
+  tool(
+    'vigiar_emails',
+    'Avisa o dono no WhatsApp quando chegar no Gmail um e-mail de um remetente com certas palavras (ex.: campanha de uma marca numa loja). ' +
+      'Só quando o dono pedir NESTA mensagem. Lê só remetente e assunto, de hora em hora, sem custo de API.',
+    {
+      descricao: str('Nome curto do vigia, ex.: "Campanha Insider na Privalia".'),
+      remetente: str('Domínio ou nome do remetente, ex.: "privalia".'),
+      palavras: { type: 'array', items: { type: 'string' }, description: 'Palavras a procurar no e-mail, nas palavras do dono, ex.: ["Insider"].' },
+    }
+  ),
+  tool('listar_monitor', 'Lista os produtos do monitor de preços e os vigias de e-mail, com id.'),
+  tool('parar_de_vigiar', 'Tira um produto do monitor de preços ou um vigia de e-mail. Pegue o id com listar_monitor.', {
+    id: str('Id do item ou do vigia (os 8 primeiros caracteres bastam).'),
   }),
 ];
 
@@ -269,6 +280,13 @@ const SCHEMAS = {
       nome: z.string().trim().min(2).max(200),
       alvo_brl: z.number().positive().max(1_000_000),
       observacoes: z.string().trim().max(500).nullable(),
+    })
+    .strict(),
+  vigiar_emails: z
+    .object({
+      descricao: z.string().trim().min(2).max(120),
+      remetente: z.string().trim().min(2).max(80),
+      palavras: z.array(z.string().trim().min(2).max(60)).min(1).max(5),
     })
     .strict(),
   listar_monitor: z.object({}).strict(),
@@ -390,10 +408,32 @@ const monitorHandlers = {
       limite: `até ${MAX_ACTIVE_ITEMS} itens; o gasto aparece em /custo e /monitor`,
     });
   },
+  async vigiar_emails(args: Args<'vigiar_emails'>, ctx: ToolContext): Promise<ToolOutcome> {
+    // Remetente e palavras só a partir do pedido do dono nesta mensagem.
+    const words = [args.remetente, ...args.palavras].join(' ');
+    if (!comesFromOwner(words, ctx.ownerMessage)) {
+      return fail('O remetente e as palavras precisam vir da mensagem do dono. Pergunte a ele o que vigiar.');
+    }
+    const result = await addEmailWatch(args);
+    if (!result.ok) return fail(result.reason);
+    await audit(
+      'emailwatch.added',
+      'EmailWatch',
+      result.watch.id,
+      `Vigia de e-mail: ${result.watch.sender} com ${result.watch.keywords.join(', ')}`
+    );
+    return ok({
+      status: 'vigiando',
+      id: result.watch.id.slice(0, 8),
+      remetente: result.watch.sender,
+      palavras: result.watch.keywords,
+      como_funciona: 'O Elvis lê só remetente e assunto no Gmail, de hora em hora das 7h às 22h, e avisa cada e-mail novo uma vez.',
+    });
+  },
   async listar_monitor(): Promise<ToolOutcome> {
-    const items = await listActiveItems();
-    return ok(
-      items.map((i) => ({
+    const [items, watches] = await Promise.all([listActiveItems(), listActiveWatches()]);
+    return ok({
+      produtos: items.map((i) => ({
         id: i.id.slice(0, 8),
         nome: i.name,
         alvo_brl: Number(i.target_brl),
@@ -401,16 +441,34 @@ const monitorHandlers = {
         menor_conferido_brl: i.last_best_price_brl === null ? null : Number(i.last_best_price_brl),
         loja: i.last_best_store,
         checado_em: localIso(i.last_checked_at),
-      }))
-    );
+      })),
+      vigias_de_email: watches.map((w) => ({
+        id: w.id.slice(0, 8),
+        descricao: w.label,
+        remetente: w.sender,
+        palavras: w.keywords,
+        ultimo_aviso: localIso(w.last_alert_at),
+      })),
+    });
   },
   async parar_de_vigiar(args: Args<'parar_de_vigiar'>): Promise<ToolOutcome> {
-    const items = await listActiveItems();
-    const matches = items.filter((i) => i.id.startsWith(args.id));
-    if (matches.length !== 1) {
-      return fail(matches.length ? 'Mais de um item com esse id: use mais caracteres.' : 'Item não encontrado no monitor. Use listar_monitor.');
+    const [items, watches] = await Promise.all([listActiveItems(), listActiveWatches()]);
+    const itemMatches = items.filter((i) => i.id.startsWith(args.id));
+    const watchMatches = watches.filter((w) => w.id.startsWith(args.id));
+    if (itemMatches.length + watchMatches.length !== 1) {
+      return fail(
+        itemMatches.length + watchMatches.length
+          ? 'Mais de um item com esse id: use mais caracteres.'
+          : 'Item não encontrado no monitor. Use listar_monitor.'
+      );
     }
-    const item = await stopWatching(matches[0].id);
+    if (watchMatches.length) {
+      const watch = await stopEmailWatch(watchMatches[0].id);
+      if (!watch) return fail('Vigia não encontrado.');
+      await audit('emailwatch.removed', 'EmailWatch', watch.id, `Vigia de e-mail parado: ${watch.label}`);
+      return ok({ status: 'parou_de_vigiar', nome: watch.label });
+    }
+    const item = await stopWatching(itemMatches[0].id);
     if (!item) return fail('Item não encontrado no monitor.');
     await audit('monitor.item_removed', 'PriceWatchItem', item.id, `Item saiu do monitor: ${item.name}`);
     return ok({ status: 'parou_de_vigiar', nome: item.name });
