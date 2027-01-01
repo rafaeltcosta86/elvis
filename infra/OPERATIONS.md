@@ -53,11 +53,22 @@ docker compose -f docker-compose.prod.yml exec api \
   node -e "require('./dist/scripts/oauth-bootstrap.js').run()"
 ```
 
-**Gmail:**
+**Gmail** (o script não exporta `run`: rode o arquivo direto):
 ```bash
-docker compose -f docker-compose.prod.yml exec api \
-  node -e "require('./dist/scripts/gmail-oauth-bootstrap.js').run()"
+docker compose -f docker-compose.prod.yml exec api node dist/scripts/gmail-oauth-bootstrap.js
 ```
+1. Abra no navegador o endereço que o script imprime e autorize com a conta do Gmail que o Elvis deve ler.
+2. O navegador vai para `http://localhost:<porta>/?code=...` e mostra erro, porque essa porta está dentro do
+   container. Copie esse endereço inteiro da barra do navegador.
+3. Em outro terminal na VPS, entregue o endereço ao script, que continua esperando:
+   ```bash
+   cd /opt/elvis && docker compose -f docker-compose.prod.yml exec api \
+     node -e "fetch(process.argv[1]).then(r => r.text()).then(console.log)" "<endereço copiado>"
+   ```
+4. O primeiro terminal mostra "✅ Gmail token stored successfully!". No WhatsApp, `/email` confirma.
+
+Se a tela de consentimento do Google Cloud estiver em "Testing", o token para de valer em 7 dias. Para uso
+pessoal, mude para "In production" (Publish app) antes de gerar o token.
 
 ---
 
