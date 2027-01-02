@@ -17,6 +17,7 @@ vi.mock('bullmq', () => ({
 
 vi.mock('../alertService', () => ({
   onJobFailed: vi.fn(),
+  onJobCompleted: vi.fn(),
   checkQueueHealth: vi.fn(),
 }));
 
