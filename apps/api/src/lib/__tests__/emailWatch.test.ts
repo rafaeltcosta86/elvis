@@ -87,6 +87,8 @@ describe('limpeza da entrada', () => {
     expect(senderFromOwner('privacidade', msg)).toBe(false);
     expect(senderFromOwner('bancofalso', msg)).toBe(false);
     expect(senderFromOwner('priv', msg)).toBe(false);
+    expect(senderFromOwner('me@bancofalso.com', 'me avisa quando a Privalia mandar Insider')).toBe(false);
+    expect(senderFromOwner('news@privalia.com', msg)).toBe(true);
     expect(senderFromOwner('magazine luiza', 'vigia a Magazine Luiza')).toBe(true);
     expect(senderFromOwner('magazine lu', 'vigia a Magazine Luiza')).toBe(false);
   });
@@ -174,8 +176,32 @@ describe('scheduledEmailWatch', () => {
     await scheduledEmailWatch(NOW);
     expect(sendWhatsApp).toHaveBeenCalledTimes(1);
     expect((sendWhatsApp as any).mock.calls[0][1]).toContain('gmail-oauth-bootstrap');
-    (redis.set as any).mockResolvedValue(null);
+    (redis.set as any).mockImplementation(async (k: string) => (k === 'emailwatch:lock' ? 'OK' : null));
     await scheduledEmailWatch(NOW);
     expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('se o aviso do erro do Gmail não sair, libera para tentar na próxima hora', async () => {
+    (createGmailClient as any).mockRejectedValue(new Error('No Google OAuth token found'));
+    (sendWhatsApp as any).mockResolvedValueOnce({ ok: false, reason: 'failed' });
+    await scheduledEmailWatch(NOW);
+    expect(redis.del).toHaveBeenCalledWith('emailwatch:gmail-fail-alert');
+  });
+
+  it('falha na busca de um vigia não segura o aviso dos outros', async () => {
+    const W2 = { ...WATCH, id: 'w2', label: 'Outra', sender: 'outra' };
+    (prisma.emailWatch.findMany as any).mockResolvedValue([WATCH, W2]);
+    searchEmails.mockResolvedValueOnce([mail('m1')]).mockRejectedValueOnce(Object.assign(new Error('x'), { code: 401 }));
+    const r = await scheduledEmailWatch(NOW);
+    expect(r.status).toBe('gmail_error');
+    expect((sendWhatsApp as any).mock.calls[0][1]).toContain('Campanha Insider');
+    expect(redis.set).toHaveBeenCalledWith('emailwatch:seen:w1:m1', '1', 'EX', expect.any(Number));
+  });
+
+  it('com outra checagem rodando, não lê o Gmail de novo (evita aviso duplicado)', async () => {
+    (redis.set as any).mockImplementation(async (k: string) => (k === 'emailwatch:lock' ? null : 'OK'));
+    await scheduledEmailWatch(NOW);
+    expect(createGmailClient).not.toHaveBeenCalled();
+    expect(sendWhatsApp).not.toHaveBeenCalled();
   });
 });

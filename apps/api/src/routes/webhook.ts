@@ -36,7 +36,7 @@ import { runAgent, isAgentBrainEnabled } from '../lib/agentBrain';
 import { formatVaultStatus } from '../lib/vaultStatus';
 import { formatCostReport } from '../lib/llmUsage';
 import { formatMonitorList, runPriceMonitor, runReportText, markAlerted } from '../lib/priceMonitor';
-import { checkEmailWatches, markSeen, emailAlertText, mayHaveSent } from '../lib/emailWatch';
+import { checkAndAlert, mayHaveSent } from '../lib/emailWatch';
 import {
   savePending,
   getPending,
@@ -519,12 +519,10 @@ async function handleIncomingWhatsApp(
         // A checagem leva minutos: responde já e manda o resultado quando terminar.
         void (async () => {
           // Vigias de e-mail primeiro (só leitura do Gmail, sem custo), depois os preços.
-          const emails = await checkEmailWatches();
-          if (emails.status === 'gmail_error') {
+          // checkAndAlert avisa os e-mails achados sob trava (null: a checagem de hora em hora está rodando).
+          const emails = await checkAndAlert(sender_id);
+          if (emails?.status === 'gmail_error') {
             await sendWhatsApp(sender_id, `⚠️ Entendi: não consegui ler o Gmail para os vigias de e-mail (${emails.error}).\n\n👉 Próximo passo: renove a autorização do Gmail no servidor.`);
-          } else if (emails.hits.length) {
-            const sent = await sendWhatsApp(sender_id, emailAlertText(emails.hits));
-            if (mayHaveSent(sent)) await markSeen(emails.hits);
           }
           const result = await runPriceMonitor();
           const report = await sendWhatsApp(sender_id, runReportText(result));

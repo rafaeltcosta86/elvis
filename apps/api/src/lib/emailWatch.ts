@@ -100,7 +100,9 @@ export function senderFromOwner(sender: string, ownerMessage: string): boolean {
   if (!s) return false;
   const owner = fold(ownerMessage);
   const ownerWords = new Set(owner.match(/[\p{L}\p{N}-]+/gu) ?? []);
-  const head = s.split(/[@.]/).find((part) => part.length > 0) ?? s;
+  // Para endereço (me@loja.com), o pedaço que vale é o do domínio, nunca o nome da caixa.
+  const domain = s.includes('@') ? s.slice(s.lastIndexOf('@') + 1) : s;
+  const head = domain.split('.').find((part) => part.length > 0) ?? domain;
   if (ownerWords.has(s) || ownerWords.has(head)) return true;
   // Remetente com espaço ou e-mail (ex.: "magazine luiza", news@loja.com): precisa aparecer inteiro,
   // com borda de palavra dos dois lados, para "priv" não passar por "Privalia".
@@ -168,16 +170,17 @@ export async function checkEmailWatches(now: Date = new Date()): Promise<EmailCh
   }
 
   const hits: WatchHit[] = [];
+  let error: string | undefined;
   for (const watch of watches) {
     let emails: NormalizedEmail[];
     try {
       emails = await gmail.searchEmails(buildQuery(watch), MAX_RESULTS);
     } catch (err) {
+      // Uma busca que falha não segura os outros vigias: segue e devolve o erro no fim.
       const e = err as { code?: number; message?: string };
       console.error('[emailWatch] busca no Gmail falhou:', sanitizeError(err));
-      const error = `o Gmail recusou a leitura${e?.code ? ` (${e.code})` : ''}; o token pode ter expirado`;
-      await saveState({ ok: false, at: now.toISOString(), message: error });
-      return { status: 'gmail_error', hits, error };
+      error = `o Gmail recusou a leitura${e?.code ? ` (${e.code})` : ''}; o token pode ter expirado`;
+      continue;
     }
     const fresh: NormalizedEmail[] = [];
     for (const email of emails.filter((m) => senderMatches(m, watch.sender))) {
@@ -187,8 +190,36 @@ export async function checkEmailWatches(now: Date = new Date()): Promise<EmailCh
     await prisma.emailWatch.update({ where: { id: watch.id }, data: { last_checked_at: now } });
     if (fresh.length) hits.push({ watch, emails: fresh });
   }
+  if (error) {
+    await saveState({ ok: false, at: now.toISOString(), message: error });
+    return { status: 'gmail_error', hits, error };
+  }
   await saveState({ ok: true, at: now.toISOString(), message: 'Gmail lido' });
   return { status: 'ok', hits };
+}
+
+const CHECK_LOCK_KEY = 'emailwatch:lock';
+const CHECK_LOCK_TTL_SECONDS = 300;
+
+/**
+ * Lê, avisa e marca como visto sob uma trava curta no Redis, para a checagem de hora em hora e o
+ * /monitor agora não avisarem o mesmo e-mail duas vezes. Devolve null se outra checagem está rodando.
+ * Os e-mails achados saem mesmo se a busca de outro vigia falhou (o erro vem em result.error).
+ */
+export async function checkAndAlert(to: string, now: Date = new Date()): Promise<EmailCheckResult | null> {
+  if ((await redis.set(CHECK_LOCK_KEY, '1', 'EX', CHECK_LOCK_TTL_SECONDS, 'NX')) !== 'OK') return null;
+  try {
+    const result = await checkEmailWatches(now);
+    if (result.hits.length) {
+      const sent = await sendWhatsApp(to, emailAlertText(result.hits));
+      if (!sent.ok) console.warn(`[emailWatch] aviso não saiu: ${sent.reason}`);
+      // Só marca como visto se o aviso saiu (ou pode ter saído); senão tenta na próxima.
+      if (mayHaveSent(sent)) await markSeen(result.hits, now);
+    }
+    return result;
+  } finally {
+    await redis.del(CHECK_LOCK_KEY).catch(() => undefined);
+  }
 }
 
 async function saveState(state: EmailState): Promise<void> {
@@ -263,22 +294,26 @@ export function mayHaveSent(result: { ok: boolean; reason?: string }): boolean {
  */
 export async function scheduledEmailWatch(now: Date = new Date()): Promise<EmailCheckResult> {
   if (isQuietHours(now)) return { status: 'ok', hits: [] };
-  const result = await checkEmailWatches(now);
+  const owner = process.env.OWNER_PHONE;
+  if (!owner) {
+    console.warn('[emailWatch] OWNER_PHONE ausente: vigias de e-mail não checados');
+    return { status: 'ok', hits: [] };
+  }
+  const result = await checkAndAlert(owner, now);
+  if (!result) return { status: 'ok', hits: [] }; // outra checagem está rodando
   if (result.status === 'gmail_error') {
     if ((await redis.set(GMAIL_FAIL_ALERT_KEY, '1', 'EX', 24 * 3600, 'NX')) === 'OK') {
-      await notifyOwner(
+      const noticed = await notifyOwner(
         `⚠️ Entendi: você pediu para eu vigiar e-mails, mas não consegui ler o Gmail (${result.error}).\n\n` +
-          `✅ Feito: nada foi avisado.\n` +
+          `✅ Feito: avisei o que deu para ler; o resto fica para depois.\n` +
           `👉 Próximo passo: renove a autorização do Gmail no servidor (script gmail-oauth-bootstrap, em infra/OPERATIONS.md). Aviso de novo amanhã se continuar.`
       );
+      // Se o aviso do erro não saiu, libera para a próxima hora tentar de novo.
+      if (!noticed) await redis.del(GMAIL_FAIL_ALERT_KEY).catch(() => undefined);
     }
     return result;
   }
   await redis.del(GMAIL_FAIL_ALERT_KEY).catch(() => undefined);
-  // Só marca como visto se o aviso saiu; senão tenta de novo na próxima hora.
-  if (result.hits.length && (await notifyOwner(emailAlertText(result.hits)))) {
-    await markSeen(result.hits, now);
-  }
   return result;
 }
 
