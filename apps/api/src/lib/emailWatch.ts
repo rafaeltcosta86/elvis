@@ -71,6 +71,9 @@ export function senderMatches(email: NormalizedEmail, sender: string): boolean {
   return fold(email.from).includes(s) || fold(email.fromName ?? '').includes(s);
 }
 
+/** Abreviações que parecem domínio mas não são: ficam no assunto como estão. */
+const SUBJECT_ABBREVIATIONS = new Set(['p.ex', 'e.g', 'i.e', 'a.m', 'p.m', 'n.b', 'v.g', 'a.c', 'd.c', 'et.al']);
+
 /** Assunto como informação: sem links, sem quebras, no máximo 150 caracteres. */
 export function safeSubject(subject: string): string {
   const plain = subject
@@ -78,10 +81,10 @@ export function safeSubject(subject: string): string {
     .replace(/[*_~`]/g, '')
     .replace(/https?:\/\/\S+/gi, '[link]')
     .replace(/www\.\S+/gi, '[link]')
-    // Qualquer domínio sem http (ex.: loja.com.br/oferta, loja.xyz) também vira [link]. Abreviações
-    // com primeiro pedaço de uma letra só (ex.: p.ex., e.g.) ficam, a não ser que tenham caminho.
+    // Qualquer domínio sem http (ex.: loja.com.br/oferta, loja.xyz, t.co) também vira [link].
+    // Só abreviações conhecidas (ex.: p.ex., e.g.) ficam como estão.
     .replace(/\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,}\b(?:\/\S*)?/giu, (match) =>
-      match.includes('/') || match.split('.')[0].length >= 2 ? '[link]' : match,
+      SUBJECT_ABBREVIATIONS.has(match.toLowerCase()) ? match : '[link]',
     )
     .replace(/\s+/g, ' ')
     .trim();

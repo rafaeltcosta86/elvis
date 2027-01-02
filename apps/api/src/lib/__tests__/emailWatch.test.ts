@@ -77,6 +77,7 @@ describe('limpeza da entrada', () => {
     expect(safeSubject('Veja loja*.com/pague')).toBe('Veja [link]');
     expect(safeSubject('Tudo por R$ 99.90')).toBe('Tudo por R$ 99.90');
     expect(safeSubject('Itens da casa, p.ex. toalhas')).toBe('Itens da casa, p.ex. toalhas');
+    expect(safeSubject('Veja em t.co agora')).toBe('Veja em [link] agora');
   });
 
   it('remetente só vale se estiver na mensagem do dono, sem aceitar prefixo parecido', () => {
