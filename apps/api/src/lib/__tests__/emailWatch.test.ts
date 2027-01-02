@@ -198,6 +198,14 @@ describe('scheduledEmailWatch', () => {
     expect(redis.set).toHaveBeenCalledWith('emailwatch:seen:w1:m1', '1', 'EX', expect.any(Number));
   });
 
+  it('acima do limite de resultados, o aviso diz que há mais e manda ver no Gmail', async () => {
+    searchEmails.mockResolvedValue(Array.from({ length: 50 }, (_, i) => mail(`m${i}`)));
+    await scheduledEmailWatch(NOW);
+    const text = (sendWhatsApp as any).mock.calls[0][1] as string;
+    expect(text).toContain('50 ou mais e-mail(s)');
+    expect(text).toContain('veja a lista completa no Gmail');
+  });
+
   it('com outra checagem rodando, não lê o Gmail de novo (evita aviso duplicado)', async () => {
     (redis.set as any).mockImplementation(async (k: string) => (k === 'emailwatch:lock' ? null : 'OK'));
     await scheduledEmailWatch(NOW);

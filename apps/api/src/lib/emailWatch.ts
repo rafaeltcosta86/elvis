@@ -141,6 +141,8 @@ export async function stopEmailWatch(id: string) {
 export interface WatchHit {
   watch: EmailWatchRow;
   emails: NormalizedEmail[];
+  /** A busca bateu no limite de resultados: pode haver mais e-mails que não foram listados. */
+  truncated?: boolean;
 }
 
 export interface EmailCheckResult {
@@ -188,7 +190,7 @@ export async function checkEmailWatches(now: Date = new Date()): Promise<EmailCh
       if ((await redis.get(seenKey)) === null) fresh.push(email);
     }
     await prisma.emailWatch.update({ where: { id: watch.id }, data: { last_checked_at: now } });
-    if (fresh.length) hits.push({ watch, emails: fresh });
+    if (fresh.length) hits.push({ watch, emails: fresh, truncated: emails.length >= MAX_RESULTS });
   }
   if (error) {
     await saveState({ ok: false, at: now.toISOString(), message: error });
@@ -259,7 +261,9 @@ export function emailAlertText(hits: WatchHit[]): string {
       .map((e) => `  – "${safeSubject(e.subject)}" (${when(e.receivedAt)})`)
       .join('\n');
     const more = h.emails.length > 3 ? `\n  e mais ${h.emails.length - 3} e-mail(s)` : '';
-    return `• *${h.watch.label}*: ${h.emails.length} e-mail(s) de ${h.watch.sender} com ${h.watch.keywords.join(' ou ')}\n${lines}${more}`;
+    const count = h.truncated ? `${h.emails.length} ou mais` : String(h.emails.length);
+    const cap = h.truncated ? `\n  Passou de ${MAX_RESULTS} e-mails em 3 dias: veja a lista completa no Gmail.` : '';
+    return `• *${h.watch.label}*: ${count} e-mail(s) de ${h.watch.sender} com ${h.watch.keywords.join(' ou ')}\n${lines}${more}${cap}`;
   });
   return (
     `📧 Entendi: chegou e-mail que você pediu para vigiar.\n\n${blocks.join('\n')}\n\n` +
