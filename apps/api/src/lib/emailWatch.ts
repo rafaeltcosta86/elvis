@@ -78,8 +78,11 @@ export function safeSubject(subject: string): string {
     .replace(/[*_~`]/g, '')
     .replace(/https?:\/\/\S+/gi, '[link]')
     .replace(/www\.\S+/gi, '[link]')
-    // Qualquer domínio sem http (ex.: loja.com.br/oferta, loja.xyz) também vira [link].
-    .replace(/\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,}\b(?:\/\S*)?/giu, '[link]')
+    // Qualquer domínio sem http (ex.: loja.com.br/oferta, loja.xyz) também vira [link]. Abreviações
+    // com primeiro pedaço de uma letra só (ex.: p.ex., e.g.) ficam, a não ser que tenham caminho.
+    .replace(/\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,}\b(?:\/\S*)?/giu, (match) =>
+      match.includes('/') || match.split('.')[0].length >= 2 ? '[link]' : match,
+    )
     .replace(/\s+/g, ' ')
     .trim();
   return plain.length > 150 ? `${plain.slice(0, 147)}…` : plain || '(sem assunto)';
@@ -95,7 +98,11 @@ export function senderFromOwner(sender: string, ownerMessage: string): boolean {
   const owner = fold(ownerMessage);
   const ownerWords = new Set(owner.match(/[\p{L}\p{N}-]+/gu) ?? []);
   const head = s.split(/[@.]/).find((part) => part.length > 0) ?? s;
-  return ownerWords.has(s) || ownerWords.has(head) || owner.includes(s);
+  if (ownerWords.has(s) || ownerWords.has(head)) return true;
+  // Remetente com espaço ou e-mail (ex.: "magazine luiza", news@loja.com): precisa aparecer inteiro,
+  // com borda de palavra dos dois lados, para "priv" não passar por "Privalia".
+  const escaped = s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\p{L}\\p{N}-])${escaped}($|[^\\p{L}\\p{N}-])`, 'u').test(owner);
 }
 
 // ── Lista ──

@@ -76,6 +76,7 @@ describe('limpeza da entrada', () => {
     expect(safeSubject('Oferta em loja.xyz/pague')).toBe('Oferta em [link]');
     expect(safeSubject('Veja loja*.com/pague')).toBe('Veja [link]');
     expect(safeSubject('Tudo por R$ 99.90')).toBe('Tudo por R$ 99.90');
+    expect(safeSubject('Itens da casa, p.ex. toalhas')).toBe('Itens da casa, p.ex. toalhas');
   });
 
   it('remetente só vale se estiver na mensagem do dono, sem aceitar prefixo parecido', () => {
@@ -84,6 +85,9 @@ describe('limpeza da entrada', () => {
     expect(senderFromOwner('privalia.com.br', msg)).toBe(true);
     expect(senderFromOwner('privacidade', msg)).toBe(false);
     expect(senderFromOwner('bancofalso', msg)).toBe(false);
+    expect(senderFromOwner('priv', msg)).toBe(false);
+    expect(senderFromOwner('magazine luiza', 'vigia a Magazine Luiza')).toBe(true);
+    expect(senderFromOwner('magazine lu', 'vigia a Magazine Luiza')).toBe(false);
   });
 
   it('resultado incerto do envio conta como enviado, para não reenviar às cegas', () => {
