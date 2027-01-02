@@ -42,6 +42,9 @@ $COMPOSE run --rm api sh -c "cd /app && node_modules/.bin/prisma migrate deploy"
 
 echo "--- Starting all services ---"
 $COMPOSE up -d
+# O Caddyfile é montado como arquivo: o git pull troca o arquivo e o container continua vendo o antigo.
+# Reiniciar o Caddy faz ele ler o Caddyfile e as páginas de infra/site atuais (segundos fora do ar).
+$COMPOSE restart caddy
 
 echo "--- Waiting for API to respond ---"
 sleep 5

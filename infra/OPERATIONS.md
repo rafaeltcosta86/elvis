@@ -70,6 +70,17 @@ docker compose -f docker-compose.prod.yml exec api node dist/scripts/gmail-oauth
 Se a tela de consentimento do Google Cloud estiver em "Testing", o token para de valer em 7 dias. Para uso
 pessoal, mude para "In production" (Publish app) antes de gerar o token.
 
+Para publicar, o Google pede uma página inicial e uma política de privacidade. O Caddy serve as duas a partir
+de `infra/site` (o deploy reinicia o Caddy para pegar mudanças):
+
+- Página inicial: `https://$ELVIS_DOMAIN/`
+- Política de privacidade: `https://$ELVIS_DOMAIN/privacidade`
+
+No Google Cloud (projeto do Elvis): em Branding, cole as duas URLs e adicione o domínio principal de
+`$ELVIS_DOMAIN` em Domínios autorizados; em Público-alvo, clique em Publicar app. O Gmail usa escopos
+restritos, então o app fica "não verificado": na reautorização aparece um aviso do Google; clique em
+Avançado e continue (uso pessoal, sem verificação). Depois gere o token de novo com os passos acima.
+
 ---
 
 ## Routine operations

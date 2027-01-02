@@ -1,10 +1,24 @@
 {$ELVIS_DOMAIN} {
-    # Só /health é público. As demais rotas da API não têm autenticação própria
+    # Só /health, a página inicial e a política de privacidade são públicas. As demais rotas da API não têm autenticação própria
     # (tarefas, e-mail, calendário, jobs), então ficam acessíveis apenas de dentro
     # do VPS (127.0.0.1:3000) e da rede Docker interna. Para expor uma rota nova,
     # ela precisa ter autenticação antes de entrar aqui.
     handle /health {
         reverse_proxy api:3000
+    }
+
+    # Página inicial e política de privacidade (estáticas, sem dados): exigidas pelo Google
+    # para publicar o app OAuth do Gmail. Vêm de infra/site, montado só para leitura.
+    handle / {
+        root * /srv/site
+        rewrite * /index.html
+        file_server
+    }
+
+    handle /privacidade {
+        root * /srv/site
+        rewrite * /privacidade.html
+        file_server
     }
 
     handle {
