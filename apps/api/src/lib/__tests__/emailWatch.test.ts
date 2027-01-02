@@ -6,7 +6,7 @@ vi.mock('../prisma', () => ({
   },
 }));
 vi.mock('../redis', () => ({
-  default: { get: vi.fn(), set: vi.fn().mockResolvedValue('OK'), del: vi.fn().mockResolvedValue(1) },
+  default: { get: vi.fn(), set: vi.fn().mockResolvedValue('OK'), del: vi.fn().mockResolvedValue(1), eval: vi.fn().mockResolvedValue(1) },
 }));
 vi.mock('../nanoclawClient', () => ({ sendWhatsApp: vi.fn().mockResolvedValue({ ok: true }) }));
 vi.mock('../gmailClient', () => ({ createGmailClient: vi.fn() }));
@@ -217,6 +217,7 @@ describe('scheduledEmailWatch', () => {
       await run;
       expect(redis.set).toHaveBeenCalledWith('emailwatch:seen:w1:m1', '1', 'EX', expect.any(Number));
       expect(redis.del).not.toHaveBeenCalledWith('emailwatch:lock');
+      expect(redis.eval).toHaveBeenCalledWith(expect.stringContaining("redis.call('get'"), 1, 'emailwatch:lock', expect.any(String));
     } finally {
       vi.useRealTimers();
     }

@@ -207,6 +207,8 @@ const CHECK_LOCK_TTL_SECONDS = 900;
 const GMAIL_DEADLINE_MS = 6 * 60_000;
 const SEND_DEADLINE_MS = 3 * 60_000;
 
+const RELEASE_IF_OWNER = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
 class DeadlineError extends Error {}
 
 function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -250,8 +252,8 @@ export async function checkAndAlert(to: string, now: Date = new Date()): Promise
     return result;
   } finally {
     // Só solta a trava se ela ainda é desta checagem.
-    const holder = await redis.get(CHECK_LOCK_KEY).catch(() => null);
-    if (holder === token) await redis.del(CHECK_LOCK_KEY).catch(() => undefined);
+    // Comparar e apagar numa operação só (Lua), para não apagar a trava de outra checagem.
+    await redis.eval(RELEASE_IF_OWNER, 1, CHECK_LOCK_KEY, token).catch(() => undefined);
   }
 }
 
