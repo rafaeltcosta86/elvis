@@ -74,14 +74,28 @@ export function senderMatches(email: NormalizedEmail, sender: string): boolean {
 /** Assunto como informação: sem links, sem quebras, no máximo 150 caracteres. */
 export function safeSubject(subject: string): string {
   const plain = subject
+    // Formatação sai antes, para não esconder um endereço (ex.: loja*.com).
+    .replace(/[*_~`]/g, '')
     .replace(/https?:\/\/\S+/gi, '[link]')
     .replace(/www\.\S+/gi, '[link]')
-    // Domínio sem http (ex.: loja.com.br/oferta) também vira [link].
-    .replace(/\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|br|io|app|shop|store|co|me|info|site|online|link|ly)(?:\.[a-z]{2})?(?:\/\S*)?/gi, '[link]')
-    .replace(/[*_~`]/g, '')
+    // Qualquer domínio sem http (ex.: loja.com.br/oferta, loja.xyz) também vira [link].
+    .replace(/\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.[a-z]{2,}\b(?:\/\S*)?/giu, '[link]')
     .replace(/\s+/g, ' ')
     .trim();
   return plain.length > 150 ? `${plain.slice(0, 147)}…` : plain || '(sem assunto)';
+}
+
+/**
+ * O remetente precisa estar na mensagem do dono por inteiro (sem acento e sem caixa), ou o primeiro
+ * pedaço do domínio precisa ser uma palavra dela. Mais estrito que comesFromOwner, que aceita prefixos.
+ */
+export function senderFromOwner(sender: string, ownerMessage: string): boolean {
+  const s = fold(sender.trim().replace(/^@/, ''));
+  if (!s) return false;
+  const owner = fold(ownerMessage);
+  const ownerWords = new Set(owner.match(/[\p{L}\p{N}-]+/gu) ?? []);
+  const head = s.split(/[@.]/).find((part) => part.length > 0) ?? s;
+  return ownerWords.has(s) || ownerWords.has(head) || owner.includes(s);
 }
 
 // ── Lista ──
@@ -213,7 +227,10 @@ export function emailAlertText(hits: WatchHit[]): string {
   );
 }
 
-/** true se o aviso saiu. */
+/**
+ * true se o aviso saiu ou pode ter saído (reason "unknown": timeout ou conexão caída), para não
+ * mandar de novo às cegas. Falha certa ou OWNER_PHONE ausente devolvem false e a próxima hora tenta.
+ */
 async function notifyOwner(text: string): Promise<boolean> {
   const owner = process.env.OWNER_PHONE;
   if (!owner) {
@@ -222,7 +239,12 @@ async function notifyOwner(text: string): Promise<boolean> {
   }
   const result = await sendWhatsApp(owner, text);
   if (!result.ok) console.warn(`[emailWatch] aviso não saiu: ${result.reason}`);
-  return result.ok;
+  return mayHaveSent(result);
+}
+
+/** Saiu, ou o resultado é incerto e pode ter saído. */
+export function mayHaveSent(result: { ok: boolean; reason?: string }): boolean {
+  return result.ok || result.reason === 'unknown';
 }
 
 /**

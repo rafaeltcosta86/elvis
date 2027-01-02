@@ -24,7 +24,7 @@ import {
 } from './approvalGate';
 import { VaultPathError } from '@elvis/shared';
 import { addWatchItem, listActiveItems, stopWatching, MAX_ACTIVE_ITEMS, scheduleLabel } from './priceMonitor';
-import { addEmailWatch, listActiveWatches, stopEmailWatch } from './emailWatch';
+import { addEmailWatch, listActiveWatches, stopEmailWatch, senderFromOwner } from './emailWatch';
 import {
   comesFromOwner,
   searchVault,
@@ -411,7 +411,9 @@ const monitorHandlers = {
   async vigiar_emails(args: Args<'vigiar_emails'>, ctx: ToolContext): Promise<ToolOutcome> {
     // Remetente e palavras só a partir do pedido do dono nesta mensagem.
     // Cada um conferido sozinho: palavras repetidas não podem compensar um remetente que o dono não disse.
-    const fromOwner = [args.remetente, ...args.palavras].every((w) => comesFromOwner(w, ctx.ownerMessage));
+    // O remetente tem de estar na mensagem por inteiro; as palavras aceitam variações (comesFromOwner).
+    const fromOwner =
+      senderFromOwner(args.remetente, ctx.ownerMessage) && args.palavras.every((w) => comesFromOwner(w, ctx.ownerMessage));
     if (!fromOwner) {
       return fail('O remetente e as palavras precisam vir da mensagem do dono. Pergunte a ele o que vigiar.');
     }

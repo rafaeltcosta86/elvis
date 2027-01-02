@@ -22,6 +22,8 @@ import {
   cleanKeyword,
   buildQuery,
   safeSubject,
+  senderFromOwner,
+  mayHaveSent,
   addEmailWatch,
   checkEmailWatches,
   scheduledEmailWatch,
@@ -71,6 +73,23 @@ describe('limpeza da entrada', () => {
     expect(safeSubject('Veja https://x.co/a já')).toBe('Veja [link] já');
     expect(safeSubject('Insider: ofertas.com.br/pague já')).toBe('Insider: [link] já');
     expect(safeSubject('Insider até 60% off')).toBe('Insider até 60% off');
+    expect(safeSubject('Oferta em loja.xyz/pague')).toBe('Oferta em [link]');
+    expect(safeSubject('Veja loja*.com/pague')).toBe('Veja [link]');
+    expect(safeSubject('Tudo por R$ 99.90')).toBe('Tudo por R$ 99.90');
+  });
+
+  it('remetente só vale se estiver na mensagem do dono, sem aceitar prefixo parecido', () => {
+    const msg = 'me avisa quando a Privalia mandar campanha da Insider';
+    expect(senderFromOwner('privalia', msg)).toBe(true);
+    expect(senderFromOwner('privalia.com.br', msg)).toBe(true);
+    expect(senderFromOwner('privacidade', msg)).toBe(false);
+    expect(senderFromOwner('bancofalso', msg)).toBe(false);
+  });
+
+  it('resultado incerto do envio conta como enviado, para não reenviar às cegas', () => {
+    expect(mayHaveSent({ ok: true })).toBe(true);
+    expect(mayHaveSent({ ok: false, reason: 'unknown' })).toBe(true);
+    expect(mayHaveSent({ ok: false, reason: 'failed' })).toBe(false);
     expect(safeSubject('a'.repeat(200))).toHaveLength(148);
   });
 

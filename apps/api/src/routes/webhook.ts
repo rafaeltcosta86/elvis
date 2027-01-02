@@ -36,7 +36,7 @@ import { runAgent, isAgentBrainEnabled } from '../lib/agentBrain';
 import { formatVaultStatus } from '../lib/vaultStatus';
 import { formatCostReport } from '../lib/llmUsage';
 import { formatMonitorList, runPriceMonitor, runReportText, markAlerted } from '../lib/priceMonitor';
-import { checkEmailWatches, markSeen, emailAlertText } from '../lib/emailWatch';
+import { checkEmailWatches, markSeen, emailAlertText, mayHaveSent } from '../lib/emailWatch';
 import {
   savePending,
   getPending,
@@ -524,11 +524,11 @@ async function handleIncomingWhatsApp(
             await sendWhatsApp(sender_id, `⚠️ Entendi: não consegui ler o Gmail para os vigias de e-mail (${emails.error}).\n\n👉 Próximo passo: renove a autorização do Gmail no servidor.`);
           } else if (emails.hits.length) {
             const sent = await sendWhatsApp(sender_id, emailAlertText(emails.hits));
-            if (sent.ok) await markSeen(emails.hits);
+            if (mayHaveSent(sent)) await markSeen(emails.hits);
           }
           const result = await runPriceMonitor();
           const report = await sendWhatsApp(sender_id, runReportText(result));
-          if (report.ok) await markAlerted(result.checks);
+          if (mayHaveSent(report)) await markAlerted(result.checks);
         })()
           .catch(async (err) => {
             console.error('[priceMonitor] /monitor agora falhou:', sanitizeError(err));

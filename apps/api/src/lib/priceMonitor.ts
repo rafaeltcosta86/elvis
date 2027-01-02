@@ -16,7 +16,7 @@ import {
   MONITOR_CONVERSATION_PREFIX,
 } from './llmUsage';
 import { sanitizeError } from './logger';
-import { formatEmailWatchLines } from './emailWatch';
+import { formatEmailWatchLines, mayHaveSent } from './emailWatch';
 
 /**
  * Monitor de preços: o Elvis vigia sozinho os produtos que o dono pediu (decisão do dono em 30/12/2026).
@@ -527,7 +527,7 @@ export function scheduleLabel(): string {
 
 // ── Job diário ──
 
-/** true se o aviso saiu. */
+/** true se o aviso saiu ou pode ter saído (resultado incerto): não reenvia às cegas. */
 async function notifyOwner(text: string): Promise<boolean> {
   const owner = process.env.OWNER_PHONE;
   if (!owner) {
@@ -536,7 +536,7 @@ async function notifyOwner(text: string): Promise<boolean> {
   }
   const result = await sendWhatsApp(owner, text);
   if (!result.ok) console.warn(`[priceMonitor] aviso não saiu: ${result.reason}`);
-  return result.ok;
+  return mayHaveSent(result);
 }
 
 async function onceKey(key: string, ttlSeconds: number): Promise<boolean> {
