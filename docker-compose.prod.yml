@@ -139,6 +139,7 @@ services:
       - ELVIS_DOMAIN=${ELVIS_DOMAIN}
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./infra/site:/srv/site:ro
       - caddy_data:/data
       - caddy_config:/config
       - caddy_logs:/var/log/caddy
