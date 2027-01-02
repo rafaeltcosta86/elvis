@@ -16,6 +16,7 @@ import {
   MONITOR_CONVERSATION_PREFIX,
 } from './llmUsage';
 import { sanitizeError } from './logger';
+import { formatEmailWatchLines, mayHaveSent } from './emailWatch';
 
 /**
  * Monitor de preços: o Elvis vigia sozinho os produtos que o dono pediu (decisão do dono em 30/12/2026).
@@ -499,7 +500,7 @@ export function runReportText(r: RunResult): string {
 
 /** /monitor: lista, últimos preços e gasto do mês. */
 export async function formatMonitorList(now: Date = new Date()): Promise<string> {
-  const [items, cost] = await Promise.all([listActiveItems(), getMonitorCostSummary(now)]);
+  const [items, cost, emailLines] = await Promise.all([listActiveItems(), getMonitorCostSummary(now), formatEmailWatchLines()]);
   const lines = items.map((i) => {
     const last = num(i.last_best_price_brl);
     const seen =
@@ -514,6 +515,7 @@ export async function formatMonitorList(now: Date = new Date()): Promise<string>
     (lines.length ? lines.join('\n') : 'A lista está vazia.') +
     `\n\nGasto do monitor: hoje ${usd(cost.todayUsd)}, mês ${usd(cost.monthUsd)} de ${usd(cost.budgetUsd)} ` +
     `(${cost.runs} checagem(ns), ${cost.monthSearches} busca(s) na web).\n\n` +
+    `${emailLines}\n\n` +
     `👉 Próximo passo: a checagem roda todo dia às ${scheduleLabel()}. "vigia <produto> até R$ <alvo>" adiciona; /monitor agora checa já.`
   );
 }
@@ -525,14 +527,16 @@ export function scheduleLabel(): string {
 
 // ── Job diário ──
 
-async function notifyOwner(text: string): Promise<void> {
+/** true se o aviso saiu ou pode ter saído (resultado incerto): não reenvia às cegas. */
+async function notifyOwner(text: string): Promise<boolean> {
   const owner = process.env.OWNER_PHONE;
   if (!owner) {
     console.warn('[priceMonitor] OWNER_PHONE ausente: aviso não enviado');
-    return;
+    return false;
   }
   const result = await sendWhatsApp(owner, text);
   if (!result.ok) console.warn(`[priceMonitor] aviso não saiu: ${result.reason}`);
+  return mayHaveSent(result);
 }
 
 async function onceKey(key: string, ttlSeconds: number): Promise<boolean> {
@@ -568,8 +572,8 @@ export async function scheduledPriceMonitor(now: Date = new Date()): Promise<Run
     await redis.del(FAIL_STREAK_KEY);
   }
 
-  if (result.checks.some((c) => c.news) && !quiet) {
-    await notifyOwner(alertText(result));
+  // Só marca o preço como avisado se a mensagem saiu.
+  if (result.checks.some((c) => c.news) && !quiet && (await notifyOwner(alertText(result)))) {
     await markAlerted(result.checks, now);
   }
 

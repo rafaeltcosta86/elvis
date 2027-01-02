@@ -2,16 +2,18 @@ import { Queue, Worker } from 'bullmq';
 import { formatInTimeZone } from 'date-fns-tz';
 import redis from './redis';
 import { scheduledPriceMonitor } from './priceMonitor';
+import { scheduledEmailWatch } from './emailWatch';
 import { sanitizeError } from './logger';
 
 /**
  * Agenda do monitor de preços: uma checagem por dia (PRICE_MONITOR_CRON, padrão 08:42 em São Paulo),
  * numa fila própria consumida pela api, onde ficam a chave da Anthropic e o registro de custo.
- * PRICE_MONITOR_ENABLED=false desliga. Sem itens na lista, a execução não chama a API e não custa nada.
+ * Na mesma fila, a vigia de e-mail (EMAIL_WATCH_CRON). PRICE_MONITOR_ENABLED=false desliga as duas. Sem itens na lista, a execução não chama a API e não custa nada.
  */
 
 const QUEUE = 'price-monitor';
 const JOB = 'priceMonitorDaily';
+const EMAIL_JOB = 'emailWatchHourly';
 const TIMEZONE = 'America/Sao_Paulo';
 
 const connection = {
@@ -34,10 +36,18 @@ export async function startPriceMonitorScheduler(): Promise<void> {
 
   const pattern = process.env.PRICE_MONITOR_CRON || '42 8 * * *';
   await queue.add(JOB, {}, { repeat: { pattern, tz: TIMEZONE }, removeOnComplete: true, removeOnFail: 50 });
+  // Vigia de e-mail: só lê o Gmail, sem custo de API. Padrão: de hora em hora, das 7h às 22h.
+  const emailPattern = process.env.EMAIL_WATCH_CRON || '5 7-22 * * *';
+  await queue.add(EMAIL_JOB, {}, { repeat: { pattern: emailPattern, tz: TIMEZONE }, removeOnComplete: true, removeOnFail: 50 });
 
   const worker = new Worker(
     QUEUE,
-    async () => {
+    async (job) => {
+      if (job.name === EMAIL_JOB) {
+        const r = await scheduledEmailWatch();
+        if (r.status !== 'empty') console.log(`[emailWatch] ${r.status}: ${r.hits.length} vigia(s) com e-mail novo`);
+        return;
+      }
       // Uma execução agendada por dia, mesmo se a fila repetir o job.
       const day = formatInTimeZone(new Date(), TIMEZONE, 'yyyy-MM-dd');
       if ((await redis.set(`monitor:daily:${day}`, '1', 'EX', 36 * 3600, 'NX')) !== 'OK') return;
@@ -50,5 +60,5 @@ export async function startPriceMonitorScheduler(): Promise<void> {
     { connection, concurrency: 1 }
   );
   worker.on('failed', (_job, err) => console.error('[priceMonitor] job falhou:', sanitizeError(err)));
-  console.log(`[priceMonitor] agendado: "${pattern}" (${TIMEZONE})`);
+  console.log(`[priceMonitor] agendado: "${pattern}"; vigia de e-mail: "${emailPattern}" (${TIMEZONE})`);
 }

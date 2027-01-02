@@ -36,6 +36,7 @@ import { runAgent, isAgentBrainEnabled } from '../lib/agentBrain';
 import { formatVaultStatus } from '../lib/vaultStatus';
 import { formatCostReport } from '../lib/llmUsage';
 import { formatMonitorList, runPriceMonitor, runReportText, markAlerted } from '../lib/priceMonitor';
+import { checkAndAlert, mayHaveSent } from '../lib/emailWatch';
 import {
   savePending,
   getPending,
@@ -516,11 +517,17 @@ async function handleIncomingWhatsApp(
 
       case 'MONITOR_RUN': {
         // A checagem leva minutos: responde já e manda o resultado quando terminar.
-        void runPriceMonitor()
-          .then(async (result) => {
-            await markAlerted(result.checks);
-            await sendWhatsApp(sender_id, runReportText(result));
-          })
+        void (async () => {
+          // Vigias de e-mail primeiro (só leitura do Gmail, sem custo), depois os preços.
+          // checkAndAlert avisa os e-mails achados sob trava (null: a checagem de hora em hora está rodando).
+          const emails = await checkAndAlert(sender_id);
+          if (emails?.status === 'gmail_error') {
+            await sendWhatsApp(sender_id, `⚠️ Entendi: não consegui ler o Gmail para os vigias de e-mail (${emails.error}).\n\n👉 Próximo passo: renove a autorização do Gmail no servidor.`);
+          }
+          const result = await runPriceMonitor();
+          const report = await sendWhatsApp(sender_id, runReportText(result));
+          if (mayHaveSent(report)) await markAlerted(result.checks);
+        })()
           .catch(async (err) => {
             console.error('[priceMonitor] /monitor agora falhou:', sanitizeError(err));
             await sendWhatsApp(sender_id, '⚠️ Entendi: você pediu a checagem de preços, mas ela falhou no meio.\n\n👉 Próximo passo: tente /monitor agora de novo mais tarde.');

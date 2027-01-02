@@ -4,6 +4,8 @@ import type { NormalizedEmail } from './types/email';
 
 interface GmailClient {
   listTodayEmails(): Promise<NormalizedEmail[]>;
+  /** Só leitura: busca com a sintaxe do Gmail e devolve remetente, assunto, data e trecho (sem corpo). */
+  searchEmails(query: string, maxResults?: number): Promise<NormalizedEmail[]>;
   sendEmail(to: string, subject: string, body: string): Promise<void>;
 }
 
@@ -34,6 +36,7 @@ export async function createGmailClient(): Promise<GmailClient> {
 
   return {
     listTodayEmails: () => listTodayEmails(gmail),
+    searchEmails: (query, maxResults = 10) => searchEmails(gmail, query, maxResults),
     sendEmail: (to, subject, body) => sendEmailViaGmail(gmail, to, subject, body),
   };
 }
@@ -69,6 +72,34 @@ async function listTodayEmails(gmail: any): Promise<NormalizedEmail[]> {
   return emails.map((res) => normalizeGmailMessage(res.data));
 }
 
+async function searchEmails(gmail: any, query: string, maxResults: number): Promise<NormalizedEmail[]> {
+  // Segue as páginas até maxResults, para uma rajada de e-mails não esconder os mais antigos.
+  const ids: string[] = [];
+  let pageToken: string | undefined;
+  do {
+    const listRes = await gmail.users.messages.list({
+      userId: 'me',
+      q: query,
+      maxResults: Math.min(100, maxResults - ids.length),
+      ...(pageToken ? { pageToken } : {}),
+    });
+    for (const m of (listRes.data.messages ?? []) as Array<{ id: string }>) ids.push(m.id);
+    pageToken = listRes.data.nextPageToken ?? undefined;
+  } while (pageToken && ids.length < maxResults);
+  if (ids.length === 0) return [];
+  const emails = await Promise.all(
+    ids.map((id) =>
+      gmail.users.messages.get({
+        userId: 'me',
+        id,
+        format: 'metadata',
+        metadataHeaders: ['From', 'Subject', 'Date', 'In-Reply-To'],
+      })
+    )
+  );
+  return emails.map((res) => normalizeGmailMessage(res.data));
+}
+
 function normalizeGmailMessage(data: any): NormalizedEmail {
   const headers: Array<{ name: string; value: string }> = data.payload?.headers ?? [];
   const getHeader = (name: string) =>
@@ -79,9 +110,11 @@ function normalizeGmailMessage(data: any): NormalizedEmail {
   const date = getHeader('Date');
   const inReplyTo = getHeader('In-Reply-To');
 
+  const name = /^(.*?)\s*<.+>$/.exec(from)?.[1]?.replace(/^"|"$/g, '').trim();
   return {
     id: data.id,
     from: extractEmail(from),
+    ...(name ? { fromName: name } : {}),
     subject,
     receivedAt: date ? new Date(date).toISOString() : '',
     isReply: !!inReplyTo,

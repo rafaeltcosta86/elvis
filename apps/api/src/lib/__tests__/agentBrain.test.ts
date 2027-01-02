@@ -83,7 +83,7 @@ describe('runAgent — laço', () => {
             descricao: null,
             prioridade: null,
             prazo: null,
-            lembrete_em: '2027-01-01T09:00:00-03:00',
+            lembrete_em: '2099-01-01T09:00:00-03:00',
           }),
         ])
       )
