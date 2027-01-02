@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { formatInTimeZone } from 'date-fns-tz';
 import prisma from './prisma';
 import redis from './redis';
@@ -201,7 +202,20 @@ export async function checkEmailWatches(now: Date = new Date()): Promise<EmailCh
 }
 
 const CHECK_LOCK_KEY = 'emailwatch:lock';
-const CHECK_LOCK_TTL_SECONDS = 300;
+const CHECK_LOCK_TTL_SECONDS = 900;
+// Cada etapa tem prazo bem menor que a trava, para a checagem terminar antes de a trava vencer.
+const GMAIL_DEADLINE_MS = 6 * 60_000;
+const SEND_DEADLINE_MS = 3 * 60_000;
+
+class DeadlineError extends Error {}
+
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DeadlineError(`passou de ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Lê, avisa e marca como visto sob uma trava curta no Redis, para a checagem de hora em hora e o
@@ -209,18 +223,35 @@ const CHECK_LOCK_TTL_SECONDS = 300;
  * Os e-mails achados saem mesmo se a busca de outro vigia falhou (o erro vem em result.error).
  */
 export async function checkAndAlert(to: string, now: Date = new Date()): Promise<EmailCheckResult | null> {
-  if ((await redis.set(CHECK_LOCK_KEY, '1', 'EX', CHECK_LOCK_TTL_SECONDS, 'NX')) !== 'OK') return null;
+  const token = randomUUID();
+  if ((await redis.set(CHECK_LOCK_KEY, token, 'EX', CHECK_LOCK_TTL_SECONDS, 'NX')) !== 'OK') return null;
   try {
-    const result = await checkEmailWatches(now);
+    let result: EmailCheckResult;
+    try {
+      result = await withDeadline(checkEmailWatches(now), GMAIL_DEADLINE_MS);
+    } catch (err) {
+      if (!(err instanceof DeadlineError)) throw err;
+      const error = `a leitura do Gmail demorou demais (${err.message})`;
+      await saveState({ ok: false, at: now.toISOString(), message: error });
+      return { status: 'gmail_error', hits: [], error };
+    }
     if (result.hits.length) {
-      const sent = await sendWhatsApp(to, emailAlertText(result.hits));
+      // Envio que estoura o prazo conta como incerto ("unknown"): pode ter saído, então não repete.
+      const sent = await withDeadline(sendWhatsApp(to, emailAlertText(result.hits)), SEND_DEADLINE_MS).catch(
+        (err) => {
+          if (err instanceof DeadlineError) return { ok: false as const, reason: 'unknown' as const };
+          throw err;
+        }
+      );
       if (!sent.ok) console.warn(`[emailWatch] aviso não saiu: ${sent.reason}`);
       // Só marca como visto se o aviso saiu (ou pode ter saído); senão tenta na próxima.
       if (mayHaveSent(sent)) await markSeen(result.hits, now);
     }
     return result;
   } finally {
-    await redis.del(CHECK_LOCK_KEY).catch(() => undefined);
+    // Só solta a trava se ela ainda é desta checagem.
+    const holder = await redis.get(CHECK_LOCK_KEY).catch(() => null);
+    if (holder === token) await redis.del(CHECK_LOCK_KEY).catch(() => undefined);
   }
 }
 
@@ -267,7 +298,7 @@ export function emailAlertText(hits: WatchHit[]): string {
   });
   return (
     `📧 Entendi: chegou e-mail que você pediu para vigiar.\n\n${blocks.join('\n')}\n\n` +
-    `✅ Feito: li só o remetente e o assunto no Gmail. Não abri links nem entrei em site nenhum.\n` +
+    `✅ Feito: usei só o remetente e o assunto do Gmail. Não abri o e-mail, links nem site nenhum.\n` +
     `👉 Próximo passo: confira no app da loja. Se o e-mail pedir login ou pagamento fora do app, desconfie.`
   );
 }

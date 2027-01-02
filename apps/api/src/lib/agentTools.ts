@@ -206,7 +206,7 @@ export const AGENT_TOOLS: Anthropic.Beta.BetaTool[] = [
   tool(
     'vigiar_emails',
     'Avisa o dono no WhatsApp quando chegar no Gmail um e-mail de um remetente com certas palavras (ex.: campanha de uma marca numa loja). ' +
-      'Só quando o dono pedir NESTA mensagem. Lê só remetente e assunto, de hora em hora, sem custo de API.',
+      'Só quando o dono pedir NESTA mensagem. Usa só remetente e assunto (não abre o e-mail), de hora em hora, sem custo de API.',
     {
       descricao: str('Nome curto do vigia, ex.: "Campanha Insider na Privalia".'),
       remetente: str('Domínio ou nome do remetente, ex.: "privalia".'),
@@ -430,7 +430,7 @@ const monitorHandlers = {
       id: result.watch.id.slice(0, 8),
       remetente: result.watch.sender,
       palavras: result.watch.keywords,
-      como_funciona: 'O Elvis lê só remetente e assunto no Gmail, de hora em hora das 7h às 22h, e avisa cada e-mail novo uma vez.',
+      como_funciona: 'O Elvis usa só remetente e assunto do Gmail, sem abrir o e-mail, de hora em hora das 7h às 22h, e avisa cada e-mail novo uma vez.',
     });
   },
   async listar_monitor(): Promise<ToolOutcome> {

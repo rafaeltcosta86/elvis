@@ -206,6 +206,22 @@ describe('scheduledEmailWatch', () => {
     expect(text).toContain('veja a lista completa no Gmail');
   });
 
+  it('envio que passa do prazo conta como incerto: marca visto e solta só a própria trava', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      searchEmails.mockResolvedValue([mail('m1')]);
+      (sendWhatsApp as any).mockReturnValueOnce(new Promise(() => undefined));
+      (redis.get as any).mockImplementation(async (k: string) => (k === 'emailwatch:lock' ? 'outra-checagem' : null));
+      const run = scheduledEmailWatch(NOW);
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      await run;
+      expect(redis.set).toHaveBeenCalledWith('emailwatch:seen:w1:m1', '1', 'EX', expect.any(Number));
+      expect(redis.del).not.toHaveBeenCalledWith('emailwatch:lock');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('com outra checagem rodando, não lê o Gmail de novo (evita aviso duplicado)', async () => {
     (redis.set as any).mockImplementation(async (k: string) => (k === 'emailwatch:lock' ? null : 'OK'));
     await scheduledEmailWatch(NOW);
