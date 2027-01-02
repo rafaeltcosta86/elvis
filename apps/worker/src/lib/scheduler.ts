@@ -1,5 +1,5 @@
 import { Queue, Worker } from 'bullmq';
-import { onJobFailed, checkQueueHealth } from './alertService';
+import { onJobFailed, onJobCompleted, checkQueueHealth } from './alertService';
 import { vaultMirrorJob, checkVaultHealth } from '../jobs/vaultMirror';
 
 const redisConnection = {
@@ -92,6 +92,7 @@ export async function initScheduler(
 
   worker.on('completed', (job) => {
     console.log(`job completed: ${job.name}`);
+    onJobCompleted(job.name);
   });
 
   worker.on('failed', (job, err) => {
